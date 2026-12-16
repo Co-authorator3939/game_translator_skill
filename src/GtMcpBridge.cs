@@ -154,22 +154,70 @@ namespace GameTranslatorMcp
                 }
             };
 
-            return new Dictionary<string, object> { { "tools", new object[] { tool } } };
+            var noteProps = new Dictionary<string, object>
+            {
+                {
+                    "id",
+                    new Dictionary<string, object>
+                    {
+                        { "type", "integer" },
+                        { "description", "Request ID from the previous [COMPLETE #<id>] prompt. Omit when starting or re-waiting." }
+                    }
+                },
+                {
+                    "completion",
+                    new Dictionary<string, object>
+                    {
+                        { "type", "string" },
+                        { "description", "Inline completion suffix to append right after PREFIX (do not repeat PREFIX). Empty string if no suggestion." }
+                    }
+                },
+                {
+                    "mode",
+                    new Dictionary<string, object>
+                    {
+                        { "type", "string" },
+                        { "enum", new[] { "start", "next" } },
+                        { "description", "Use 'start' on the first call of a gt-noter session; otherwise omit or use 'next'." }
+                    }
+                }
+            };
+
+            var noteTool = new Dictionary<string, object>
+            {
+                { "name", "gt_note_next" },
+                { "description", "ONLY for the gt-noter subagent (never call from main agent). Submit an inline notebook completion (optional) and wait for the next notebook completion request from GameTranslator.exe." },
+                {
+                    "inputSchema",
+                    new Dictionary<string, object>
+                    {
+                        { "type", "object" },
+                        { "properties", noteProps }
+                    }
+                }
+            };
+
+            return new Dictionary<string, object> { { "tools", new object[] { tool, noteTool } } };
         }
 
         private static void HandleToolCall(object id, Dictionary<string, object> prms)
         {
             string toolName = GetStr(prms, "name");
-            if (toolName != "gt_next")
+            if (toolName != "gt_next" && toolName != "gt_note_next")
             {
                 SendError(id, -32602, "Unknown tool: " + toolName);
                 return;
             }
 
             var args = GetDict(prms, "arguments");
-            string reply = GetStr(args, "reply");
+            bool isNote = (toolName == "gt_note_next");
+            string reply = isNote ? GetStr(args, "completion") : GetStr(args, "reply");
             string mode = GetStr(args, "mode");
             if (mode != "start") mode = "next";
+
+            int noteReqId = 0;
+            if (isNote && args != null && args.ContainsKey("id") && args["id"] != null)
+                int.TryParse(args["id"].ToString(), out noteReqId);
 
             int waitSec = _defaultWaitSec;
             if (args != null && args.ContainsKey("wait") && args["wait"] != null)
@@ -182,7 +230,10 @@ namespace GameTranslatorMcp
             string callKey = id.ToString();
             string reason;
             int connectMs, gwMs;
-            string text = CallAgentGateway(callKey, mode, waitSec, reply, out connectMs, out gwMs, out reason);
+            string endpoint = isNote
+                ? ("/gt_note?mode=" + mode + "&id=" + noteReqId + "&wait=" + waitSec + "&style=mcp")
+                : ("/gt?mode=" + mode + "&wait=" + waitSec + "&style=mcp");
+            string text = CallAgentGateway(callKey, endpoint, waitSec, reply, out connectMs, out gwMs, out reason);
 
             if (text != null)
             {
@@ -196,14 +247,15 @@ namespace GameTranslatorMcp
             string stopFlag = Path.Combine(_rootDir, "state", "ipc", "stop.flag");
             if (File.Exists(stopFlag))
             {
-                SendToolText(id, "翻譯已停止。請立刻結束，最後只回覆：STOPPED", false);
+                SendToolText(id, isNote ? "筆記補全已停止。請立刻結束，最後只回覆：STOPPED" : "翻譯已停止。請立刻結束，最後只回覆：STOPPED", false);
                 return;
             }
 
-            SendToolText(id, "無法連線至 GameTranslator.exe 的常駐服務（" + reason + "）。請確認翻譯視窗已開啟後再呼叫：gt_next()", true);
+            string retryCall = isNote ? "gt_note_next()" : "gt_next()";
+            SendToolText(id, "無法連線至 GameTranslator.exe 的常駐服務（" + reason + "）。請確認翻譯視窗已開啟後再呼叫：" + retryCall, true);
         }
 
-        private static string CallAgentGateway(string callKey, string mode, int waitSec, string reply, out int connectMs, out int gwMs, out string reason)
+        private static string CallAgentGateway(string callKey, string endpoint, int waitSec, string reply, out int connectMs, out int gwMs, out string reason)
         {
             connectMs = -1;
             gwMs = -1;
@@ -252,7 +304,7 @@ namespace GameTranslatorMcp
 
                 byte[] bodyBytes = Utf8NoBom.GetBytes(reply ?? "");
                 string reqHead =
-                    "POST /gt?mode=" + mode + "&wait=" + waitSec + "&style=mcp HTTP/1.1\r\n" +
+                    "POST " + endpoint + " HTTP/1.1\r\n" +
                     "Host: 127.0.0.1:" + port + "\r\n" +
                     "Content-Type: text/plain; charset=utf-8\r\n" +
                     "Content-Length: " + bodyBytes.Length + "\r\n" +

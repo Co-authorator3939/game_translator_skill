@@ -46,21 +46,26 @@ namespace GameTranslator
                 var store = new IpcStore(rootDir, profile.id, profile.name, profile.glossary_extends);
                 store.Log(string.Format("GameTranslator started pid={0} game={1} root={2}", System.Diagnostics.Process.GetCurrentProcess().Id, profile.id, rootDir));
 
-                var ocr = new OcrEngineService(profile.source_lang);
-                store.Log("OCR initialized lang=" + ocr.ActiveLanguage);
+                var ocr = new OcrEngineService(profile.source_lang, rootDir);
+                store.SetOcrInfo(ocr.ActiveBackend, ocr.IsFallback, ocr.FallbackReason);
+                ocr.BackendChanged += delegate(string eng, bool fb, string reason) { store.SetOcrInfo(eng, fb, reason); };
+                store.Log("OCR initialized lang=" + ocr.ActiveLanguage + " backend=" + ocr.ActiveBackend + (ocr.IsFallback ? " (fallback)" : ""));
 
                 var watcher = new WatcherService(profile, ocr, store);
 
-                var gateway = new AgentGateway(store);
+                var noteService = new NoteService(store);
+                var gateway = new AgentGateway(store, noteService);
                 gateway.Start();
 
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnMainWindowClose;
-                var win = new MainWindow(store, ocr, watcher, gamesDir);
+                var win = new MainWindow(store, ocr, watcher, gamesDir, noteService);
                 app.MainWindow = win;
                 watcher.Start();
                 app.Run(win);
                 gateway.Dispose();
+                noteService.Dispose();
+                ocr.Dispose();
             }
         }
     }

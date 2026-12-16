@@ -31,7 +31,10 @@
 | `blue_archive` | 蔚藍檔案（Blue Archive） | 遊戲文字設為日文 | 支援劇情對話框與選項按鈕自動偵測 |
 | `stella_sora` | 星塔旅人（ステラソラ） | 遊戲文字設為日文 | 支援對話框、電影黑邊、CG 字幕、置中旁白與選項 |
 | `wuthering_waves_nameless_dream` | 鳴潮｜第二索拉：未名之夢（3.8 視覺小說活動） | 遊戲文字設為日文 | 支援米白紙張對話框、1–4 選項（含長選項與亮底）、黑底置中旁白；繼承 `wuthering_waves` 共用角色術語表 |
-| `wuthering_waves` | 鳴潮共用術語表／主線預留 | 遊戲文字設為日文 | 存放共用角色與世界觀譯名（主線開放世界偵測器預留） |
+| `wuthering_waves` | 鳴潮｜主線劇情（Wuthering Waves Main Story） | 遊戲文字設為日文 | 支援主線／行走劇情金色話者與底部字幕、右側 1–4 選項、CG 黑邊字幕與黑底置中章節大字；同時存放共用角色術語表 |
+| `honkai_star_rail` | 崩壞：星穹鐵道（Honkai: Star Rail） | 遊戲文字設為日文 | 支援一般對白與話者、無話者旁白／CG 字幕、右側 1–4 選項（含懸停琥珀高亮）與黑底置中文本 |
+| `genshin_impact` | 原神（Genshin Impact） | 遊戲文字設為日文 | 支援 PC／手把雙版面劇情對白與金色話者、右側 1–4 選項、CG 字幕與黑底置中旁白 |
+| `silver_palace` | 白銀之城（Silver Palace / 白銀の城） | 遊戲文字設為日文 | 支援行內話者對話（主線／探索／搜查板）、Boss 過場字幕、暗底教學說明、黑底置中文本與右側選項 |
 
 > 想新增其他遊戲或調整偵測器，請參考 [DETECTORS.md](DETECTORS.md) 與 `games/<遊戲>/profile.json`。
 
@@ -40,9 +43,14 @@
 ## 系統需求
 
 1. **作業系統**：Windows 10 / 11（建議 Windows 11 以啟用無黃框的 WGC 視窗擷取）。
-2. **Windows 日文 OCR 語言包（必裝）**：
-   - 開啟 **Windows 設定 → 時間與語言 → 語言與地區 → 新增語言 → 日本語（Japanese）**。
-   - 安裝時務必勾選 **「光學字元辨識（Optical Character Recognition）」**。
+2. **OCR 引擎（三層自動備援）**：
+   - **優先：Windows 11 本機 OneOCR（自動偵測）**：與剪取工具（`Win+Shift+T`）同源的神經網路引擎，會自動搜尋系統內建的 `Microsoft.ScreenSketch` 或專案下的 `ocr\oneocr\`，免裝語言包即支援高準度日文辨識。
+   - **第一備援：本機開源神經網路 RapidOCR（選裝，建議安裝）**：當環境找不到 OneOCR（例如 Windows 10 或未安裝新版剪取工具）時自動降級使用：
+     ```powershell
+     pip install rapidocr onnxruntime pillow
+     ```
+   - **最終保底：Windows 內建日文 OCR（建議安裝）**：若上述兩者皆不可用，自動降級至 `Windows.Media.Ocr`（開啟 **Windows 設定 → 時間與語言 → 語言與地區 → 新增語言 → 日本語（Japanese）** 並勾選 **「光學字元辨識」**）。
+   - **降級提醒**：一旦觸發備援，工具列會顯示琥珀色 `⚠ OCR: RapidOCR / WinOCR (Fallback)`（滑鼠懸停可看原因），並同步於 `state\current.json` 與每筆事件寫入 `ocr_engine` / `ocr_fallback` / `ocr_fallback_reason` 供翻譯 Agent 感知。
 3. **翻譯後端（擇一）**：
    - **Antigravity CLI (`agy`)**（推薦，支援零 PowerShell 延遲的 MCP 通道）
    - **Claude Code**

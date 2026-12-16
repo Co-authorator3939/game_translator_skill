@@ -39,6 +39,8 @@ namespace GameTranslator
         private string _lastDlgSig = "";
         private string _pendingDlgSig = "";
         private long _pendingDlgSinceMs;
+        private int _pendingDlgWhiteCount;
+        private int _lastDlgWhiteCount;
         private string _lastEmittedDlgKey = "";
         private string _lastEmittedDlgSig = "";
 
@@ -46,8 +48,12 @@ namespace GameTranslator
         private string _pendingChoiceSig = "";
         private long _pendingChoiceSinceMs;
         private string _lastEmittedChoiceKey = "";
+        private List<string> _lastEmittedChoices = new List<string>();
         private string _choiceCandidateKey = "";
+        private List<string> _choiceCandidateChoices = new List<string>();
         private int _choiceCandidateTries;
+        private List<string> _recentEmittedChoices = new List<string>();
+        private long _recentEmittedChoiceMs;
         private int _noChoiceFrames;
         private int _noDlgFrames;
         private bool _dialogueVisible;
@@ -97,27 +103,23 @@ namespace GameTranslator
 
         public void SetHoldCapture(bool hold, bool resetDedupe = false)
         {
-            _holdCapture = hold;
             if (hold)
             {
-                _pendingDlgSig = "";
-                _pendingChoiceSig = "";
+                _holdCapture = true;
+                _pendingReset = true;
                 UpdateStatus("selecting_log");
             }
-            else if (resetDedupe)
+            else
             {
-                _lastDlgSig = "";
-                _pendingDlgSig = "";
-                _lastEmittedDlgKey = "";
-                _lastEmittedDlgSig = "";
-                _lastChoiceSig = "";
-                _pendingChoiceSig = "";
-                _lastEmittedChoiceKey = "";
-                _lastEmittedChoiceRects = new List<Rectangle>();
+                if (resetDedupe) _pendingReset = true;
+                _holdCapture = false;
             }
         }
 
-        public void RequestForceRescan()
+        private readonly object _configLock = new object();
+        private volatile bool _pendingReset;
+
+        private void ResetDedupeStateOnLoopThread()
         {
             _lastDlgSig = "";
             _pendingDlgSig = "";
@@ -126,14 +128,28 @@ namespace GameTranslator
             _lastChoiceSig = "";
             _pendingChoiceSig = "";
             _lastEmittedChoiceKey = "";
+            _lastEmittedChoices = new List<string>();
+            _choiceCandidateKey = "";
+            _choiceCandidateTries = 0;
+            _choiceCandidateChoices = new List<string>();
+            _recentEmittedChoices = new List<string>();
             _lastEmittedChoiceRects = new List<Rectangle>();
+        }
+
+        public void RequestForceRescan()
+        {
+            _pendingReset = true;
             _forceRescan = true;
         }
 
         public void UpdateProfile(GameProfile profile)
         {
-            _profile = profile;
-            _detector = DetectorFactory.Create(profile.detector);
+            var det = DetectorFactory.Create(profile.detector);
+            lock (_configLock)
+            {
+                _profile = profile;
+                _detector = det;
+            }
             _ocr.Initialize(profile.source_lang);
             _store.SetGame(profile.id, profile.name, profile.glossary_extends);
             RequestForceRescan();
@@ -193,10 +209,22 @@ namespace GameTranslator
                         if (frame != null)
                         {
                             long nowMs = sw.ElapsedMilliseconds;
+                            if (_pendingReset)
+                            {
+                                _pendingReset = false;
+                                ResetDedupeStateOnLoopThread();
+                            }
                             bool forced = _forceRescan;
                             _forceRescan = false;
 
-                            var snap = _detector.Analyze(frame, _profile);
+                            GameProfile curProfile;
+                            IGameDetector curDetector;
+                            lock (_configLock)
+                            {
+                                curProfile = _profile;
+                                curDetector = _detector;
+                            }
+                            var snap = curDetector.Analyze(frame, curProfile);
                             ProcessDialogue(frame, snap, nowMs, forced);
                             ProcessChoices(frame, snap, nowMs, forced);
 
@@ -208,7 +236,7 @@ namespace GameTranslator
                                 if (_lastChoiceRects.Count == 0 || !SameChoiceLayout(_lastChoiceRects, snap.ChoiceRects, frame.Height))
                                     _lastChoiceRects = new List<Rectangle>(snap.ChoiceRects);
                             }
-                            else if (_noChoiceFrames >= 3)
+                            else if (_noChoiceFrames >= Math.Max(3, (int)curProfile.Cfg("choice_clear_frames", 8)))
                                 _lastChoiceRects = new List<Rectangle>();
 
                             EmitSceneState(new SceneVisualState
@@ -230,7 +258,9 @@ namespace GameTranslator
                     Thread.Sleep(400);
                 }
 
-                Thread.Sleep(Math.Max(80, _profile.poll_ms));
+                int sleepMs;
+                lock (_configLock) { sleepMs = _profile != null ? _profile.poll_ms : 150; }
+                Thread.Sleep(Math.Max(50, sleepMs));
             }
             _wgc.Dispose();
         }
@@ -249,9 +279,21 @@ namespace GameTranslator
                 return;
             }
 
-            if (snap.DialogueSignature != _lastDlgSig)
+            double jitterTol = _profile.Cfg("sig_jitter_tol", 0.0);
+            bool sameAsLastSig = (snap.DialogueSignature == _lastDlgSig)
+                || (jitterTol > 0 && !string.IsNullOrEmpty(_lastDlgSig)
+                    && SignaturesEffectivelyEqual(_lastDlgSig, snap.DialogueSignature, jitterTol)
+                    && snap.DialogueWhiteCount <= _lastDlgWhiteCount + Math.Max(18, (int)(_lastDlgWhiteCount * 0.035))
+                    && snap.DialogueWhiteCount >= _lastDlgWhiteCount - Math.Max(30, (int)(_lastDlgWhiteCount * 0.06)));
+
+            if (!sameAsLastSig)
             {
-                if (snap.DialogueSignature != _pendingDlgSig)
+                bool sameAsPending = (snap.DialogueSignature == _pendingDlgSig)
+                    || (jitterTol > 0 && !string.IsNullOrEmpty(_pendingDlgSig)
+                        && SignaturesEffectivelyEqual(_pendingDlgSig, snap.DialogueSignature, jitterTol)
+                        && snap.DialogueWhiteCount <= _pendingDlgWhiteCount + Math.Max(20, (int)(_pendingDlgWhiteCount * 0.04)));
+
+                if (!sameAsPending)
                 {
                     // Notify overlay immediately when dialogue body signature shifts noticeably so stale translation hides fast
                     if (!string.IsNullOrEmpty(_lastDlgSig) && BodySignatureChangedSignificantly(_lastDlgSig, snap.DialogueSignature))
@@ -260,6 +302,7 @@ namespace GameTranslator
                         if (ph != null) ph(true);
                     }
                     _pendingDlgSig = snap.DialogueSignature;
+                    _pendingDlgWhiteCount = snap.DialogueWhiteCount;
                     _pendingDlgSinceMs = nowMs;
                 }
                 else if (nowMs - _pendingDlgSinceMs >= _profile.settle_ms)
@@ -267,6 +310,38 @@ namespace GameTranslator
                     RunDialogueOcr(frame, snap, false);
                 }
             }
+        }
+
+        private static bool SignaturesEffectivelyEqual(string prevSig, string curSig, double bodyMaxDiff)
+        {
+            if (prevSig == curSig) return true;
+            if (string.IsNullOrEmpty(prevSig) || string.IsNullOrEmpty(curSig)) return false;
+            int c1 = prevSig.IndexOf(':');
+            int c2 = curSig.IndexOf(':');
+            if ((c1 >= 0) != (c2 >= 0)) return false;
+            if (c1 >= 0 && prevSig.Substring(0, c1) != curSig.Substring(0, c2)) return false;
+
+            int p1 = prevSig.IndexOf('|');
+            int p2 = curSig.IndexOf('|');
+            if (p1 < 0 || p2 < 0) return false;
+
+            string spk1 = prevSig.Substring(c1 >= 0 ? c1 + 1 : 0, p1 - (c1 >= 0 ? c1 + 1 : 0));
+            string spk2 = curSig.Substring(c2 >= 0 ? c2 + 1 : 0, p2 - (c2 >= 0 ? c2 + 1 : 0));
+            if ((spk1 == "N") != (spk2 == "N")) return false;
+            if (spk1 != spk2)
+            {
+                if (spk1.Length != spk2.Length || spk1.Length == 0) return false;
+                int sDiff = 0;
+                for (int i = 0; i < spk1.Length; i++) if (spk1[i] != spk2[i]) sDiff++;
+                if ((double)sDiff / spk1.Length > 0.25) return false;
+            }
+
+            string b1 = prevSig.Substring(p1 + 1);
+            string b2 = curSig.Substring(p2 + 1);
+            if (b1.Length != b2.Length || b1.Length == 0) return false;
+            int bDiff = 0;
+            for (int i = 0; i < b1.Length; i++) if (b1[i] != b2[i]) bDiff++;
+            return ((double)bDiff / b1.Length) <= bodyMaxDiff;
         }
 
         private static bool BodySignatureChangedSignificantly(string prevSig, string curSig, double threshold = 0.08)
@@ -290,9 +365,20 @@ namespace GameTranslator
             return ((double)diff / a.Length) >= threshold;
         }
 
+        private void ApplyLegacyBinarizeIfNeeded(Bitmap frame, DetectionSnapshot snap)
+        {
+            if (_ocr.PrefersRawImage || snap == null || snap.BinarizeMasks == null || snap.BinarizeMasks.Count == 0)
+                return;
+            foreach (var e in snap.BinarizeMasks)
+                FastBitmapUtil.WriteMask(frame, e.Key, e.Value);
+            snap.BinarizeMasks.Clear();
+        }
+
         private void RunDialogueOcr(Bitmap frame, DetectionSnapshot snap, bool forced)
         {
+            ApplyLegacyBinarizeIfNeeded(frame, snap);
             _lastDlgSig = snap.DialogueSignature;
+            _lastDlgWhiteCount = snap.DialogueWhiteCount;
             _pendingDlgSig = "";
 
             var client = new Rectangle(0, 0, frame.Width, frame.Height);
@@ -323,15 +409,34 @@ namespace GameTranslator
             body = StripUiArtifacts(body);
             speaker = StripUiArtifacts(speaker);
 
+            bool isJa = _profile != null && !string.IsNullOrEmpty(_profile.source_lang)
+                && _profile.source_lang.StartsWith("ja", StringComparison.OrdinalIgnoreCase);
+            if (isJa)
+            {
+                body = FilterNonJapaneseNoiseLines(body);
+                if (!string.IsNullOrEmpty(speaker) && !LooksLikeJapaneseText(speaker, 1, 0.45))
+                    speaker = "";
+            }
+
             if (string.IsNullOrWhiteSpace(body)) return;
+            if (isJa)
+            {
+                double minJpRatio = _profile.Cfg("dialogue_min_jp_ratio", 0.45);
+                int minJpChars = Math.Max(1, (int)_profile.Cfg("dialogue_min_jp_chars", 2));
+                if (!LooksLikeJapaneseText(body, minJpChars, minJpRatio)) return;
+            }
 
             // Deduplicate on dialogue body so speaker-area scanline/cursor jitter never logs the same line twice.
             // Also guard against tiny background/film-grain jitter re-OCRing the same line with ellipsis/dakuten noise.
             string key = NormalizeKey(body);
+            double simThresh = _profile.Cfg("text_dedupe_sim", 0.72);
             bool sameAsLast = (key == _lastEmittedDlgKey)
                 || (!string.IsNullOrEmpty(_lastEmittedDlgKey)
                     && !BodySignatureChangedSignificantly(_lastEmittedDlgSig, snap.DialogueSignature, 0.02)
-                    && NormalizeOcrJitterKey(body) == NormalizeOcrJitterKey(_lastEmittedDlgKey));
+                    && NormalizeOcrJitterKey(body) == NormalizeOcrJitterKey(_lastEmittedDlgKey))
+                || (!string.IsNullOrEmpty(_lastEmittedDlgKey)
+                    && simThresh > 0
+                    && IsSimilarDialogueText(_lastEmittedDlgKey, body, simThresh));
             if (!forced && sameAsLast)
             {
                 var ph = DialoguePendingChanged;
@@ -340,25 +445,29 @@ namespace GameTranslator
             }
             _lastEmittedDlgKey = key;
             _lastEmittedDlgSig = snap.DialogueSignature;
+            _recentEmittedChoices.Clear();
 
             bool skipTrans = _paused && !forced;
-            var ev = _store.EmitEvent("dialogue", speaker, body, null, null, null, "", skipTrans);
+            var ev = _store.EmitEvent("dialogue", speaker, body, null, null, null, "", skipTrans, forced);
             var h = EventEmitted;
             if (h != null) h(ev, skipTrans);
         }
 
         private void ProcessChoices(Bitmap frame, DetectionSnapshot snap, long nowMs, bool forced)
         {
+            int clearFrames = Math.Max(3, (int)_profile.Cfg("choice_clear_frames", 8));
             if (!snap.HasChoices || snap.ChoiceRects.Count == 0)
             {
                 _pendingChoiceSig = "";
                 _choiceCandidateKey = "";
+                _choiceCandidateChoices.Clear();
                 _choiceCandidateTries = 0;
                 _noChoiceFrames++;
-                if (_noChoiceFrames == 3 && !string.IsNullOrEmpty(_lastEmittedChoiceKey))
+                if (_noChoiceFrames == clearFrames && !string.IsNullOrEmpty(_lastEmittedChoiceKey))
                 {
                     _lastChoiceSig = "";
                     _lastEmittedChoiceKey = "";
+                    _lastEmittedChoices.Clear();
                     _lastEmittedChoiceRects = new List<Rectangle>();
                     _store.ClearCurrentChoices();
                     var ch = ChoicesCleared;
@@ -382,7 +491,7 @@ namespace GameTranslator
                     _pendingChoiceSig = snap.ChoicesSignature;
                     _pendingChoiceSinceMs = nowMs;
                 }
-                else if (nowMs - _pendingChoiceSinceMs >= Math.Max(160, _profile.settle_ms - 60))
+                else if (nowMs - _pendingChoiceSinceMs >= Math.Max(100, _profile.settle_ms - 20))
                 {
                     RunChoicesOcr(frame, snap, false, nowMs);
                 }
@@ -391,6 +500,7 @@ namespace GameTranslator
 
         private void RunChoicesOcr(Bitmap frame, DetectionSnapshot snap, bool forced, long nowMs)
         {
+            ApplyLegacyBinarizeIfNeeded(frame, snap);
             _lastChoiceSig = snap.ChoicesSignature;
             _pendingChoiceSig = "";
 
@@ -431,13 +541,39 @@ namespace GameTranslator
             }
 
             string key = NormalizeKey(string.Join("||", choices.ToArray()));
-            if (!forced && key == _lastEmittedChoiceKey) return;
+            double simThresh = _profile.Cfg("choice_dedupe_sim", _profile.Cfg("text_dedupe_sim", 0.72));
+
+            // Fuzzy text deduplication against currently visible choices (guards against OCR jitter & subset flicker)
+            if (!forced && (key == _lastEmittedChoiceKey
+                || (_lastEmittedChoices.Count > 0 && IsSimilarChoiceSet(_lastEmittedChoices, choices, simThresh))))
+            {
+                if (choices.Count >= _lastEmittedChoices.Count)
+                    _lastEmittedChoiceRects = new List<Rectangle>(snap.ChoiceRects);
+                return;
+            }
+
+            // Recent-choice cooldown: if choices briefly dropped out (>choice_clear_frames) due to background/camera
+            // flicker and immediately reappeared with the same/similar text, re-latch silently without spamming events.
+            int cooldownMs = Math.Max(0, (int)_profile.Cfg("choice_dedupe_cooldown_ms", 8000));
+            if (!forced && cooldownMs > 0 && _recentEmittedChoices.Count > 0
+                && (nowMs - _recentEmittedChoiceMs) <= cooldownMs
+                && IsSimilarChoiceSet(_recentEmittedChoices, choices, simThresh))
+            {
+                _lastEmittedChoiceKey = NormalizeKey(string.Join("||", _recentEmittedChoices.ToArray()));
+                _lastEmittedChoices = new List<string>(_recentEmittedChoices);
+                _lastEmittedChoiceRects = new List<Rectangle>(snap.ChoiceRects);
+                _recentEmittedChoiceMs = nowMs;
+                return;
+            }
 
             // Choice buttons slide/fade in: OCR of a half-drawn frame gives garbage that changes every pass.
             // Only emit once two consecutive OCR passes agree (or after 3 tries, so jittery OCR still gets through).
-            if (!forced && key != _choiceCandidateKey && _choiceCandidateTries < 2)
+            bool matchesCandidate = (key == _choiceCandidateKey)
+                || (_choiceCandidateChoices.Count == choices.Count && IsSimilarChoiceSet(_choiceCandidateChoices, choices, simThresh));
+            if (!forced && !matchesCandidate && _choiceCandidateTries < 2)
             {
                 _choiceCandidateKey = key;
+                _choiceCandidateChoices = new List<string>(choices);
                 _choiceCandidateTries++;
                 _lastChoiceSig = "";
                 _pendingChoiceSig = snap.ChoicesSignature;
@@ -445,15 +581,45 @@ namespace GameTranslator
                 return;
             }
             _choiceCandidateKey = key;
+            _choiceCandidateChoices = new List<string>(choices);
             _choiceCandidateTries = 0;
             _lastEmittedChoiceKey = key;
+            _lastEmittedChoices = new List<string>(choices);
             _lastEmittedChoiceRects = new List<Rectangle>(snap.ChoiceRects);
+            _recentEmittedChoices = new List<string>(choices);
+            _recentEmittedChoiceMs = nowMs;
             SaveChoiceDebugFrame(frame, snap, "emitted");
 
             bool skipTrans = _paused && !forced;
-            var ev = _store.EmitEvent("choices", "選択肢", string.Join("\n", choices.ToArray()), choices, null, null, "", skipTrans);
+            var ev = _store.EmitEvent("choices", "選択肢", string.Join("\n", choices.ToArray()), choices, null, null, "", skipTrans, forced);
             var h = EventEmitted;
             if (h != null) h(ev, skipTrans);
+        }
+
+        // Compares two choice sets with fuzzy Japanese OCR similarity.
+        // Suppresses punctuation/dakuten jitter (same count) and subset flicker (e.g. 2->1->2),
+        // while allowing genuinely new choices (e.g. 1->2 slide-in or a different menu) through.
+        internal static bool IsSimilarChoiceSet(List<string> prev, List<string> cur, double threshold)
+        {
+            if (prev == null || cur == null || prev.Count == 0 || cur.Count == 0) return false;
+            if (NormalizeKey(string.Join("||", prev.ToArray())) == NormalizeKey(string.Join("||", cur.ToArray())))
+                return true;
+            if (cur.Count > prev.Count) return false;
+            double itemThresh = Math.Max(0.70, threshold);
+            for (int i = 0; i < cur.Count; i++)
+            {
+                bool matched = false;
+                for (int j = 0; j < prev.Count; j++)
+                {
+                    if (IsSimilarDialogueText(prev[j], cur[i], itemThresh))
+                    {
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched) return false;
+            }
+            return true;
         }
 
         private static bool SameChoiceLayout(List<Rectangle> a, List<Rectangle> b, int frameH)
@@ -483,17 +649,40 @@ namespace GameTranslator
             return LeadingBadgeRx.Replace(s, "").Trim();
         }
 
-        // Real choices are sentences: at least 2 Japanese chars, and mostly Japanese among letters/digits
-        private static bool LooksLikeChoiceText(string s)
+        // Shared Japanese/CJK character ratio check used by both dialogue and choices across all games.
+        internal static bool LooksLikeJapaneseText(string s, int minJpChars, double minRatio)
         {
+            if (string.IsNullOrWhiteSpace(s)) return false;
             int jp = 0, total = 0;
             foreach (char c in s)
             {
                 if (!char.IsLetterOrDigit(c)) continue; // punctuation (……、？) is neutral
                 total++;
-                if ((c >= '぀' && c <= 'ヿ') || (c >= '一' && c <= '鿿') || (c >= '㐀' && c <= '䶿')) jp++;
+                if ((c >= '\u3040' && c <= '\u30FF') || (c >= '\u4E00' && c <= '\u9FFF') || (c >= '\u3400' && c <= '\u4DBF')) jp++;
             }
-            return jp >= 2 && total > 0 && (double)jp / total >= 0.6;
+            return jp >= minJpChars && total > 0 && (double)jp / total >= minRatio;
+        }
+
+        // Drops stray non-Japanese HUD/OCR noise lines (e.g. "r", "2M", "62ms", "Lv.90", "19110/19110")
+        // from multi-line Japanese dialogue/quest OCR output.
+        internal static string FilterNonJapaneseNoiseLines(string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return "";
+            var lines = s.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            var kept = new List<string>();
+            foreach (var raw in lines)
+            {
+                string t = raw.Trim();
+                if (t.Length == 0) continue;
+                if (LooksLikeJapaneseText(t, 1, 0.30)) kept.Add(t);
+            }
+            return string.Join("\n", kept.ToArray()).Trim();
+        }
+
+        // Real choices are sentences: at least 2 Japanese chars, and mostly Japanese among letters/digits
+        private static bool LooksLikeChoiceText(string s)
+        {
+            return LooksLikeJapaneseText(s, 2, 0.6);
         }
 
         // Keep a small rolling set of downscaled frames for diagnosing choice false positives
@@ -562,6 +751,112 @@ namespace GameTranslator
 
         // Collapses common Windows JP OCR jitter (ellipsis/dot run length, dakuten/handakuten drops, full/half punctuation).
         // Used only when the dialogue visual signature barely changed (<2% cells), so distinct lines are never swallowed.
+
+        // Core CJK/kana/alphanumeric normalization (strips whitespace, punctuation, and combining dakuten/handakuten)
+        // for robust OCR-jitter similarity matching across 3D animated backdrops.
+        private static string NormalizeCoreText(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            string decomp = s.Normalize(System.Text.NormalizationForm.FormKD);
+            var sb = new System.Text.StringBuilder(decomp.Length);
+            for (int i = 0; i < decomp.Length; i++)
+            {
+                char ch = decomp[i];
+                if (char.IsWhiteSpace(ch) || ch == '\u3099' || ch == '\u309A') continue;
+                if ((ch >= '\u3040' && ch <= '\u30FF') || (ch >= '\u4E00' && ch <= '\u9FFF') || char.IsLetterOrDigit(ch))
+                    sb.Append(ch);
+            }
+            return sb.ToString();
+        }
+
+        private static double LevenshteinSim(string a, string b)
+        {
+            int m = a.Length, n = b.Length;
+            if (m == 0 && n == 0) return 1.0;
+            if (m == 0 || n == 0) return 0.0;
+            var dp = new int[n + 1];
+            for (int j = 0; j <= n; j++) dp[j] = j;
+            for (int i = 1; i <= m; i++)
+            {
+                int prev = dp[0];
+                dp[0] = i;
+                char ca = a[i - 1];
+                for (int j = 1; j <= n; j++)
+                {
+                    int tmp = dp[j];
+                    int cost = (ca == b[j - 1]) ? 0 : 1;
+                    int del = dp[j] + 1;
+                    int ins = dp[j - 1] + 1;
+                    int sub = prev + cost;
+                    dp[j] = del < ins ? (del < sub ? del : sub) : (ins < sub ? ins : sub);
+                    prev = tmp;
+                }
+            }
+            return 1.0 - (double)dp[n] / Math.Max(m, n);
+        }
+
+        private static void BigramSimilarity(string prev, string cur, out double dice, out double curContainedInPrev)
+        {
+            if (prev.Length < 2 || cur.Length < 2)
+            {
+                double ls = LevenshteinSim(prev, cur);
+                dice = ls;
+                curContainedInPrev = (cur.Length <= prev.Length) ? ls : 0.0;
+                return;
+            }
+            var prevMap = new Dictionary<int, int>(prev.Length);
+            int prevTot = prev.Length - 1;
+            for (int i = 0; i < prevTot; i++)
+            {
+                int k = (prev[i] << 16) | prev[i + 1];
+                int c;
+                prevMap.TryGetValue(k, out c);
+                prevMap[k] = c + 1;
+            }
+            int inter = 0;
+            int curTot = cur.Length - 1;
+            for (int i = 0; i < curTot; i++)
+            {
+                int k = (cur[i] << 16) | cur[i + 1];
+                int c;
+                if (prevMap.TryGetValue(k, out c) && c > 0)
+                {
+                    inter++;
+                    prevMap[k] = c - 1;
+                }
+            }
+            dice = (2.0 * inter) / (prevTot + curTot);
+            curContainedInPrev = (cur.Length <= prev.Length && curTot > 0) ? ((double)inter / curTot) : 0.0;
+        }
+
+        // Compares previous emitted dialogue vs new OCR body using combined Levenshtein + character-bigram Dice
+        // (immune to Windows OCR line-order swaps) + shorter-subset containment (catches dropped-line flicker
+        // while still allowing typewriter/full-line expansion).
+        internal static bool IsSimilarDialogueText(string prevText, string curText, double threshold)
+        {
+            string a = NormalizeCoreText(prevText);
+            string b = NormalizeCoreText(curText);
+            if (a.Length == 0 || b.Length == 0) return false;
+            if (a == b) return true;
+            if (Math.Min(a.Length, b.Length) < 6)
+                return LevenshteinSim(a, b) >= Math.Max(0.85, threshold);
+
+            // Allow genuine typewriter / wrapped 2nd-line expansion (e.g. line 1 emitted, then short line 2 "1500℃だ。" appears)
+            if (b.Length >= a.Length + 3)
+            {
+                string bHead = b.Substring(0, a.Length);
+                if (LevenshteinSim(a, bHead) >= 0.80)
+                    return false;
+            }
+
+            double dice, contain;
+            BigramSimilarity(a, b, out dice, out contain);
+            if (b.Length <= a.Length && contain >= Math.Max(0.80, threshold + 0.08))
+                return true;
+            if (dice >= threshold) return true;
+            return LevenshteinSim(a, b) >= threshold;
+        }
+
         private static string NormalizeOcrJitterKey(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";

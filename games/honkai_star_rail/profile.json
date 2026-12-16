@@ -1,0 +1,80 @@
+{
+  "id": "honkai_star_rail",
+  "name": "崩壞：星穹鐵道 (Honkai: Star Rail)",
+  "process_names": [
+    "StarRail"
+  ],
+  "window_title_contains": [
+    "崩壊：スターレイル",
+    "Honkai: Star Rail",
+    "崩壞：星穹鐵道"
+  ],
+  "source_lang": "ja",
+  "target_lang": "zh-Hant-TW",
+  "poll_ms": 60,
+  "settle_ms": 110,
+  "ocr_target_height": 380,
+  "detector": "honkai_star_rail",
+  "rois": {
+    "speaker": {
+      "x": 0.28,
+      "y": 0.735,
+      "w": 0.44,
+      "h": 0.067
+    },
+    "dialogue": {
+      "x": 0.14,
+      "y": 0.805,
+      "w": 0.72,
+      "h": 0.153
+    },
+    "choices_search": {
+      "x": 0.635,
+      "y": 0.31,
+      "w": 0.33,
+      "h": 0.485
+    }
+  },
+  "detector_config": {
+    "text_x0": 0.14,
+    "text_x1": 0.86,
+    "text_y0": 0.805,
+    "text_y1": 0.958,
+    "bottom_max_avg_luma": 108,
+    "text_min_luma": 180,
+    "text_max_sat": 55,
+    "text_edge_dark_max": 120,
+    "text_min_cov": 0.0018,
+    "text_max_cov": 0.26,
+    "text_max_active_row_frac": 0.78,
+    "text_min_max_trans": 18,
+    "text_min_trans_rows": 8,
+    "spk_x0": 0.28,
+    "spk_x1": 0.72,
+    "spk_y0": 0.735,
+    "spk_y1": 0.802,
+    "spk_min_cov": 0.003,
+    "center_enabled": 1,
+    "center_bg_max_luma": 45,
+    "center_dark_cov": 0.9,
+    "center_x0": 0.12,
+    "center_x1": 0.88,
+    "center_y0": 0.24,
+    "center_y1": 0.76,
+    "center_text_min_luma": 165,
+    "center_text_max_sat": 55,
+    "center_text_min_cov": 0.002,
+    "center_text_max_cov": 0.2,
+    "choice_require_dialogue": 1,
+    "choice_y0": 0.31,
+    "choice_y1": 0.795,
+    "choice_icon_x0": 0.635,
+    "choice_icon_x1": 0.705,
+    "choice_bg_x0": 0.7,
+    "choice_bg_x1": 0.93,
+    "choice_crop_x1": 0.965,
+    "choice_dark_max": 82,
+    "choice_max_count": 5,
+    "sig_jitter_tol": 0.055
+  }
+}

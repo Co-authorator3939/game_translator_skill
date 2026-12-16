@@ -1,0 +1,150 @@
+[
+  {
+    "file": "01_dlg_katheryne.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "02_dlg_paimon_2line.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "03_dlg_npc.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "04_dlg_npc2.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "05_dlg_dainsleif.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "06_dlg_dainsleif_2line.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "07_dlg_dainsleif_close.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "08_dlg_amber_bright.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "09_dlg_amber_city.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "10_dlg_ningguang_bright.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "11_choices_2_paimon.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 2,
+    "scenario": "choices_2"
+  },
+  {
+    "file": "12_choices_2_dark.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 2,
+    "scenario": "choices_2"
+  },
+  {
+    "file": "13_choices_1_dainsleif.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 1,
+    "scenario": "choices_1"
+  },
+  {
+    "file": "14_choices_1_pool.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 1,
+    "scenario": "choices_1"
+  },
+  {
+    "file": "15_cg_subtitle_1.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "cg_subtitle"
+  },
+  {
+    "file": "16_cg_subtitle_2.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "cg_subtitle"
+  },
+  {
+    "file": "17_center_black_narration.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "center_text"
+  },
+  {
+    "file": "18_neg_exploration.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_exploration"
+  },
+  {
+    "file": "19_neg_combat.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_combat"
+  },
+  {
+    "file": "20_neg_cutscene_notext.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_notext"
+  },
+  {
+    "file": "21_live_1line_choice.jpg",
+    "scenario": "choices_1_1line",
+    "expect_dialogue": true,
+    "expect_choices": 1,
+    "note": "User live 2560x1440 screenshot: 1-line dialogue with shifted gold speaker (アナスターシャ) and 1 translucent choice over bright floor (UID masked)"
+  },
+  {
+    "file": "22_live_bright_1line.jpg",
+    "scenario": "dialogue_bright_1line",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "User live 2560x1440 bright-floor 1-line dialogue with gold speaker (ヴォジャニーツァ, UID masked)"
+  },
+  {
+    "file": "23_live_bright_2line_choice.jpg",
+    "scenario": "choices_1_bright_2line",
+    "expect_dialogue": true,
+    "expect_choices": 1,
+    "note": "User live 2560x1440 bright-dress 2-line dialogue with gold speaker + 1 choice (UID masked)"
+  },
+  {
+    "file": "24_live_short_kanji.jpg",
+    "scenario": "dialogue_short_kanji",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "User live 2560x1440 short dense kanji dialogue (パイモン: 春の女皇！？, UID masked)"
+  }
+]

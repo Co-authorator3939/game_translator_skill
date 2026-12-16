@@ -1,0 +1,146 @@
+[
+  {
+    "file": "01_dlg_story_huginn.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_story"
+  },
+  {
+    "file": "02_dlg_explore_huginn.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_explore"
+  },
+  {
+    "file": "03_dlg_street.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_explore"
+  },
+  {
+    "file": "04_dlg_story_maid.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_story"
+  },
+  {
+    "file": "05_dlg_story_servant.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_story"
+  },
+  {
+    "file": "06_dlg_investigation_board.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_investigation"
+  },
+  {
+    "file": "07_dlg_boss_subtitle_1.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "cg_boss_subtitle"
+  },
+  {
+    "file": "08_dlg_boss_subtitle_2.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "cg_boss_subtitle"
+  },
+  {
+    "file": "09_tutorial_dark_1.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "tutorial_text"
+  },
+  {
+    "file": "10_tutorial_dark_2.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "tutorial_text"
+  },
+  {
+    "file": "11_tutorial_dark_3.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "tutorial_text"
+  },
+  {
+    "file": "12_neg_combat_werewolf.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_combat"
+  },
+  {
+    "file": "13_neg_explore_hall.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_exploration"
+  },
+  {
+    "file": "14_neg_puzzle.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_puzzle"
+  },
+  {
+    "file": "15_neg_char_menu.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_menu"
+  },
+  {
+    "file": "16_neg_street_explore.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_exploration"
+  },
+  {
+    "file": "17_neg_status_menu.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_menu"
+  },
+  {
+    "file": "18_neg_cg_notext.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_notext"
+  },
+  {
+    "file": "19_live_overworld_inline_spk.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Overworld inline gold speaker + 2-line subtitle (Arsene・探偵: 新しい女王の祝典...) + top-left quest"
+  },
+  {
+    "file": "20_live_choices_2_bar.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 2,
+    "note": "Dark bar scene with 2 choices and no bottom dialogue"
+  },
+  {
+    "file": "21_live_detective_vision_bright.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Bright detective-vision white backdrop with inline gold speaker (Arsene・探偵:) + 2-line subtitle"
+  },
+  {
+    "file": "22_live_quest_daytime.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Daytime outdoor exploration with top-left quest tracker (事件ファイル / 新聞の売り子と話す)"
+  },
+  {
+    "file": "23_live_interact_center.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 1,
+    "note": "Overworld center-right F-interact prompt (新聞の売り子) with daytime minimap"
+  },
+  {
+    "file": "24_live_dlg_3lines.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "3-line wrapped subtitle (line 1 starts at y=0.785 above old text_y0=0.818)"
+  }
+]

@@ -155,6 +155,25 @@ $agyBody
   Write-Host "Installed Antigravity agent  : $geminiAgentsDir\gt-translator.md" -ForegroundColor Green
 }
 
+$agyNoterFile = Join-Path $root 'prompts\antigravity_noter.md'
+if (Test-Path $agyNoterFile) {
+  $agyNoterBody = ([IO.File]::ReadAllText($agyNoterFile, $utf8NoBom)) -replace 'D:\\Agent\\game_translator_skill', $root
+  $agyNoterMd = @"
+---
+name: gt-noter
+description: Inline notebook auto-completion engine for the game-translator skill ($root). Uses the game-translator MCP tool (gt_note_next) in a loop to provide VS Code-style inline ghost text completions tailored to the user's notebook format.
+subagent: true
+mainAgent: false
+model: flash_lite
+tools: []
+---
+
+$agyNoterBody
+"@
+  [IO.File]::WriteAllText((Join-Path $geminiAgentsDir 'gt-noter.md'), $agyNoterMd, $utf8NoBom)
+  Write-Host "Installed Antigravity agent  : $geminiAgentsDir\gt-noter.md" -ForegroundColor Green
+}
+
 $claudePromptFile = Join-Path $root 'prompts\claude_translator.md'
 if (Test-Path $claudePromptFile) {
   $claudeBody = [IO.File]::ReadAllText($claudePromptFile, $utf8NoBom)

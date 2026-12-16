@@ -131,6 +131,9 @@ namespace GameTranslator
         public string note { get; set; }
         public string question { get; set; }
         public string target_tier { get; set; }
+        public string ocr_engine { get; set; }
+        public bool ocr_fallback { get; set; }
+        public string ocr_fallback_reason { get; set; }
         public Dictionary<string, string> matched_terms { get; set; }
         public List<string> recent_context { get; set; }
 
@@ -207,6 +210,9 @@ namespace GameTranslator
         public string status { get; set; }
         public string backend_id { get; set; }
         public string backend_label { get; set; }
+        public string ocr_engine { get; set; }
+        public bool ocr_fallback { get; set; }
+        public string ocr_fallback_reason { get; set; }
         public string history_file { get; set; }
         public string history_name { get; set; }
         public string updated_at { get; set; }
@@ -258,6 +264,8 @@ namespace GameTranslator
         public bool auto_copy_snip { get; set; }
         public string backend_id { get; set; }
         public string display_mode { get; set; } // "secondary", "bilingual", "cover"
+        public string note_file_path { get; set; }
+        public bool note_collapsed { get; set; }
 
         public UiPrefs()
         {
@@ -266,6 +274,8 @@ namespace GameTranslator
             auto_copy_snip = true;
             backend_id = "subagent_lite";
             display_mode = "bilingual";
+            note_file_path = "";
+            note_collapsed = false;
         }
     }
 

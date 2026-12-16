@@ -72,6 +72,61 @@ namespace GameTranslator
             return ParseReply(ev, content);
         }
 
+        public string CompleteNote(BackendOption backend, string fileSnapshot, string gameRef, string prefix, string suffix)
+        {
+            if (backend == null || string.IsNullOrEmpty(backend.base_url)) return "";
+            string apiKey = !string.IsNullOrEmpty(backend.api_key)
+                ? backend.api_key
+                : (!string.IsNullOrEmpty(backend.api_key_env) ? Environment.GetEnvironmentVariable(backend.api_key_env) : "");
+
+            string baseUrl = backend.base_url.TrimEnd('/');
+            string model = ResolveModel(baseUrl, backend.model, apiKey);
+
+            string sysPrompt =
+                "你是行內筆記自動補全引擎。嚴格模仿筆記本既有範例的結構、分隔符與風格（繁體中文台灣用語）。\n" +
+                "只輸出接在 PREFIX 後面的補全文字，絕不重複 PREFIX，不加引號、解釋或 Markdown 標記。若無法判斷或已完整請輸出空字串。";
+
+            var ub = new StringBuilder();
+            if (!string.IsNullOrEmpty(fileSnapshot))
+            {
+                ub.AppendLine("[NOTE_CTX]");
+                ub.AppendLine(fileSnapshot);
+                ub.AppendLine();
+            }
+            if (!string.IsNullOrEmpty(gameRef))
+            {
+                ub.AppendLine("[GAME_REF]（僅供詞義參考，勿模仿此格式）");
+                ub.AppendLine(gameRef);
+                ub.AppendLine();
+            }
+            ub.AppendLine("<<<PREFIX>>>");
+            ub.AppendLine(prefix ?? "");
+            if (!string.IsNullOrEmpty(suffix))
+            {
+                ub.AppendLine("<<<SUFFIX>>>");
+                ub.AppendLine(suffix);
+            }
+            ub.Append("<<<END>>>");
+
+            var payload = new Dictionary<string, object>();
+            payload["model"] = model;
+            payload["temperature"] = 0.2;
+            payload["max_tokens"] = 120;
+            payload["messages"] = new object[]
+            {
+                new Dictionary<string, object> { { "role", "system" }, { "content", sysPrompt } },
+                new Dictionary<string, object> { { "role", "user" }, { "content", ub.ToString() } }
+            };
+
+            string respText = HttpPostJson(baseUrl + "/chat/completions", JsonUtil.Serialize(payload), apiKey, 12000);
+            string content = ExtractAssistantContent(respText);
+            if (string.IsNullOrEmpty(content)) return "";
+            string clean = content.Replace("\r\n", "\n").TrimEnd('\r', '\n');
+            if (!string.IsNullOrEmpty(prefix) && clean.StartsWith(prefix, StringComparison.Ordinal))
+                clean = clean.Substring(prefix.Length);
+            return clean;
+        }
+
         private string ResolveModel(string baseUrl, string configured, string apiKey)
         {
             if (!string.IsNullOrWhiteSpace(configured) && !string.Equals(configured, "auto", StringComparison.OrdinalIgnoreCase))

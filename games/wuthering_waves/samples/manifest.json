@@ -1,0 +1,146 @@
+[
+  {
+    "file": "01_dlg_normal_margarita.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "02_dlg_normal_yangyang.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "03_dlg_normal_chixia.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "04_dlg_normal_rover.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "05_dlg_normal_jinhsi.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "06_dlg_normal_scar.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "07_dlg_normal_cartethyia.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "08_dlg_normal_buling.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "09_dlg_normal_encore.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "10_dlg_normal_3chars.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "11_choices_3_interact.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 3,
+    "scenario": "interact_choices_3"
+  },
+  {
+    "file": "12_choices_1_npc.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 1,
+    "scenario": "choices_1"
+  },
+  {
+    "file": "13_choices_1_encore.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 1,
+    "scenario": "choices_1"
+  },
+  {
+    "file": "14_choices_1_pink.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 1,
+    "scenario": "choices_1"
+  },
+  {
+    "file": "15_cg_letterbox_1.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "cg_letterbox"
+  },
+  {
+    "file": "16_cg_letterbox_2.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "cg_letterbox"
+  },
+  {
+    "file": "17_center_chapter_black.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "center_text"
+  },
+  {
+    "file": "18_neg_exploration.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_exploration"
+  },
+  {
+    "file": "19_neg_map.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_map"
+  },
+  {
+    "file": "20_neg_combat.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_combat"
+  },
+  {
+    "file": "21_live_quest_topleft.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "quest_topleft"
+  },
+  {
+    "file": "22_live_choices_2_fog.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 2,
+    "scenario": "choices_2_bright_fog"
+  },
+  {
+    "file": "23_live_interact_1_door.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 1,
+    "note": "Single F-interact door prompt (辺庭に入る) with F keycap & diamond before hexagon icon"
+  },
+  {
+    "file": "24_live_choices_1_wrapped.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 1,
+    "note": "2-line wrapped story choice (誰も今汐の状況を知らないということ？) + bottom dialogue"
+  }
+]

@@ -19,6 +19,8 @@ namespace GameTranslator
         public Rectangle SpeakerRoi;
         // Non-null = use this speaker instead of OCR'ing a speaker ROI ("" = no speaker, e.g. narration).
         public string SpeakerText;
+        // Optional binary masks deferred for legacy Windows.Media.Ocr fallback only (skipped by OneOCR/RapidOCR).
+        public List<KeyValuePair<Rectangle, bool[]>> BinarizeMasks;
 
         public DetectionSnapshot()
         {
@@ -38,9 +40,17 @@ namespace GameTranslator
             if (string.Equals(name, "blue_archive", StringComparison.OrdinalIgnoreCase))
                 return new BlueArchiveDetector();
             if (string.Equals(name, "wuthering_waves_vn", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "wuthering_waves_nameless_dream", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "wuthering_waves", StringComparison.OrdinalIgnoreCase))
+                || string.Equals(name, "wuthering_waves_nameless_dream", StringComparison.OrdinalIgnoreCase))
                 return new WutheringWavesDetector();
+            if (string.Equals(name, "wuthering_waves", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "wuthering_waves_main", StringComparison.OrdinalIgnoreCase))
+                return new WutheringWavesMainDetector();
+            if (string.Equals(name, "honkai_star_rail", StringComparison.OrdinalIgnoreCase))
+                return new HonkaiStarRailDetector();
+            if (string.Equals(name, "genshin_impact", StringComparison.OrdinalIgnoreCase))
+                return new GenshinImpactDetector();
+            if (string.Equals(name, "silver_palace", StringComparison.OrdinalIgnoreCase))
+                return new SilverPalaceDetector();
             if (string.Equals(name, "stella_sora", StringComparison.OrdinalIgnoreCase))
                 return new StellaSoraDetector();
             return new GenericDetector();
@@ -49,6 +59,26 @@ namespace GameTranslator
 
     internal static class FastBitmapUtil
     {
+        public static int Clamp(int v, int lo, int hi)
+        {
+            return v < lo ? lo : (v > hi ? hi : v);
+        }
+
+        public static int Luma(byte[] buf, int stride, int x, int y)
+        {
+            int i = y * stride + x * 4;
+            return (buf[i + 2] * 77 + buf[i + 1] * 150 + buf[i] * 29) >> 8;
+        }
+
+        public static int Sat(byte[] buf, int stride, int x, int y)
+        {
+            int i = y * stride + x * 4;
+            int b = buf[i], g = buf[i + 1], r = buf[i + 2];
+            int maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+            int minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+            return maxC - minC;
+        }
+
         public static byte[] ExtractBgraBytes(Bitmap bmp, out int stride)
         {
             var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
@@ -64,6 +94,323 @@ namespace GameTranslator
             {
                 bmp.UnlockBits(data);
             }
+        }
+
+        public static bool[] BuildMask(Rectangle r, Func<int, int, bool> pred, out int count)
+        {
+            var m = new bool[r.Width * r.Height];
+            count = 0;
+            for (int y = 0; y < r.Height; y++)
+            {
+                int row = y * r.Width;
+                for (int x = 0; x < r.Width; x++)
+                {
+                    if (pred(r.Left + x, r.Top + y))
+                    {
+                        m[row + x] = true;
+                        if (((x | y) & 1) == 0) count++;
+                    }
+                }
+            }
+            return m;
+        }
+
+        public static int KeepMainRun(bool[] m, int w, int h, int maxGap, double keepFrac)
+        {
+            var col = new int[w];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    if (m[y * w + x]) col[x]++;
+            var runs = new List<int[]>();
+            int rs = -1, last = -1, mass = 0;
+            for (int x = 0; x < w; x++)
+            {
+                if (col[x] == 0) continue;
+                if (rs >= 0 && x - last > maxGap) { runs.Add(new[] { rs, last, mass }); rs = -1; }
+                if (rs < 0) { rs = x; mass = 0; }
+                last = x; mass += col[x];
+            }
+            if (rs >= 0) runs.Add(new[] { rs, last, mass });
+            int best = 0;
+            foreach (var r in runs) if (r[2] > best) best = r[2];
+            int kept = 0;
+            foreach (var r in runs)
+            {
+                if (r[2] >= best * keepFrac) { kept += r[2]; continue; }
+                for (int y = 0; y < h; y++)
+                    for (int x = r[0]; x <= r[1]; x++)
+                        m[y * w + x] = false;
+            }
+            return kept / 4;
+        }
+
+        public static string GridSig(bool[] m, int w, int h, int cols, int rows)
+        {
+            if (w <= 0 || h <= 0) return "";
+            var hitc = new int[cols * rows];
+            var totc = new int[cols * rows];
+            for (int y = 0; y < h; y += 2)
+            {
+                int gy = Math.Min(rows - 1, y * rows / h);
+                for (int x = 0; x < w; x += 2)
+                {
+                    int gx = Math.Min(cols - 1, x * cols / w);
+                    totc[gy * cols + gx]++;
+                    if (m[y * w + x]) hitc[gy * cols + gx]++;
+                }
+            }
+            var c = new char[cols * rows];
+            for (int i = 0; i < c.Length; i++)
+            {
+                double f = totc[i] == 0 ? 0 : (double)hitc[i] / totc[i];
+                c[i] = f < 0.02 ? '0' : (f < 0.10 ? '1' : (f < 0.22 ? '2' : '3'));
+            }
+            return new string(c);
+        }
+
+        public static void WriteMask(Bitmap frame, Rectangle r, bool[] m)
+        {
+            r = Rectangle.Intersect(r, new Rectangle(0, 0, frame.Width, frame.Height));
+            if (r.Width <= 0 || r.Height <= 0) return;
+            var data = frame.LockBits(r, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+            try
+            {
+                var row = new byte[r.Width * 4];
+                for (int y = 0; y < r.Height; y++)
+                {
+                    for (int x = 0; x < r.Width; x++)
+                    {
+                        byte v = m[y * r.Width + x] ? (byte)0 : (byte)255;
+                        int i = x * 4;
+                        row[i] = v; row[i + 1] = v; row[i + 2] = v; row[i + 3] = 255;
+                    }
+                    Marshal.Copy(row, 0, data.Scan0 + y * data.Stride, row.Length);
+                }
+            }
+            finally { frame.UnlockBits(data); }
+        }
+
+        public static double SampleDarkFrac(byte[] buf, int stride, int W, int H, int x0, int y0, int x1, int y1, int maxLuma)
+        {
+            x0 = Clamp(x0, 0, W); x1 = Clamp(x1, 0, W);
+            y0 = Clamp(y0, 0, H); y1 = Clamp(y1, 0, H);
+            if (x1 <= x0 || y1 <= y0) return 0;
+            int sx = Math.Max(1, (x1 - x0) / 80);
+            int sy = Math.Max(1, (y1 - y0) / 24);
+            int hit = 0, tot = 0;
+            for (int y = y0; y < y1; y += sy)
+            {
+                int rowOff = y * stride;
+                for (int x = x0; x < x1; x += sx)
+                {
+                    int i = rowOff + x * 4;
+                    int l = (buf[i + 2] * 77 + buf[i + 1] * 150 + buf[i] * 29) >> 8;
+                    tot++;
+                    if (l <= maxLuma) hit++;
+                }
+            }
+            return tot > 0 ? (double)hit / tot : 0;
+        }
+
+        public static double SampleAvgLuma(byte[] buf, int stride, int W, int H, int x0, int y0, int x1, int y1)
+        {
+            x0 = Clamp(x0, 0, W); x1 = Clamp(x1, 0, W);
+            y0 = Clamp(y0, 0, H); y1 = Clamp(y1, 0, H);
+            if (x1 <= x0 || y1 <= y0) return 0;
+            int sx = Math.Max(1, (x1 - x0) / 80);
+            int sy = Math.Max(1, (y1 - y0) / 24);
+            long sum = 0; int tot = 0;
+            for (int y = y0; y < y1; y += sy)
+            {
+                int rowOff = y * stride;
+                for (int x = x0; x < x1; x += sx)
+                {
+                    int i = rowOff + x * 4;
+                    sum += (buf[i + 2] * 77 + buf[i + 1] * 150 + buf[i] * 29) >> 8;
+                    tot++;
+                }
+            }
+            return tot > 0 ? (double)sum / tot : 0;
+        }
+
+
+        public static bool[] BuildEdgedWhiteMask(byte[] buf, int stride, int W, int H, Rectangle r,
+            int minLuma, int maxSat, int darkMax, int rad, out int count)
+        {
+            int rw = r.Width, rh = r.Height;
+            var m = new bool[rw * rh];
+            count = 0;
+            int left = r.Left, top = r.Top;
+            int rad2 = rad * 2;
+            for (int y = 0; y < rh; y++)
+            {
+                int py = top + y;
+                int rowOff = py * stride;
+                int yUpOff = (py - rad >= 0 ? py - rad : 0) * stride;
+                int yDnOff = (py + rad < H ? py + rad : H - 1) * stride;
+                int yUp2Off = (py - rad2 >= 0 ? py - rad2 : 0) * stride;
+                int yDn2Off = (py + rad2 < H ? py + rad2 : H - 1) * stride;
+                int mRow = y * rw;
+                for (int x = 0; x < rw; x++)
+                {
+                    int px = left + x;
+                    int i = rowOff + px * 4;
+                    int b = buf[i], g = buf[i + 1], rr = buf[i + 2];
+                    int l = (rr * 77 + g * 150 + b * 29) >> 8;
+                    if (l < minLuma) continue;
+                    int maxC = rr > g ? (rr > b ? rr : b) : (g > b ? g : b);
+                    int minC = rr < g ? (rr < b ? rr : b) : (g < b ? g : b);
+                    if (maxC - minC > maxSat) continue;
+
+                    int px4 = px * 4;
+                    int uIdx = yUpOff + px4;
+                    if (((buf[uIdx + 2] * 77 + buf[uIdx + 1] * 150 + buf[uIdx] * 29) >> 8) <= darkMax)
+                    { m[mRow + x] = true; if (((x | y) & 1) == 0) count++; continue; }
+                    int dIdx = yDnOff + px4;
+                    if (((buf[dIdx + 2] * 77 + buf[dIdx + 1] * 150 + buf[dIdx] * 29) >> 8) <= darkMax)
+                    { m[mRow + x] = true; if (((x | y) & 1) == 0) count++; continue; }
+                    int xLt = px - rad >= 0 ? px - rad : 0;
+                    int lIdx = rowOff + xLt * 4;
+                    if (((buf[lIdx + 2] * 77 + buf[lIdx + 1] * 150 + buf[lIdx] * 29) >> 8) <= darkMax)
+                    { m[mRow + x] = true; if (((x | y) & 1) == 0) count++; continue; }
+                    int xRt = px + rad < W ? px + rad : W - 1;
+                    int rIdx = rowOff + xRt * 4;
+                    if (((buf[rIdx + 2] * 77 + buf[rIdx + 1] * 150 + buf[rIdx] * 29) >> 8) <= darkMax)
+                    { m[mRow + x] = true; if (((x | y) & 1) == 0) count++; continue; }
+
+                    // Second ring (rad*2) preserves solid interiors of dense kanji strokes (e.g. 春, 皇, 議)
+                    int u2Idx = yUp2Off + px4;
+                    if (((buf[u2Idx + 2] * 77 + buf[u2Idx + 1] * 150 + buf[u2Idx] * 29) >> 8) <= darkMax)
+                    { m[mRow + x] = true; if (((x | y) & 1) == 0) count++; continue; }
+                    int d2Idx = yDn2Off + px4;
+                    if (((buf[d2Idx + 2] * 77 + buf[d2Idx + 1] * 150 + buf[d2Idx] * 29) >> 8) <= darkMax)
+                    { m[mRow + x] = true; if (((x | y) & 1) == 0) count++; continue; }
+                    int xLt2 = px - rad2 >= 0 ? px - rad2 : 0;
+                    int l2Idx = rowOff + xLt2 * 4;
+                    if (((buf[l2Idx + 2] * 77 + buf[l2Idx + 1] * 150 + buf[l2Idx] * 29) >> 8) <= darkMax)
+                    { m[mRow + x] = true; if (((x | y) & 1) == 0) count++; continue; }
+                    int xRt2 = px + rad2 < W ? px + rad2 : W - 1;
+                    int r2Idx = rowOff + xRt2 * 4;
+                    if (((buf[r2Idx + 2] * 77 + buf[r2Idx + 1] * 150 + buf[r2Idx] * 29) >> 8) <= darkMax)
+                    { m[mRow + x] = true; if (((x | y) & 1) == 0) count++; }
+                }
+            }
+            return m;
+        }
+
+        /// <summary>
+        /// Zeros out non-subtitle background rows (rows lacking text stroke transitions) so 3D scene motion
+        /// outside subtitle lines cannot pollute signatures or OCR, and returns a tight padded local bounding box.
+        /// </summary>
+        public static Rectangle IsolateSubtitleText(bool[] m, int w, int h, int minRowTrans, out int cleanCount)
+        {
+            var keepRow = new bool[h];
+            for (int y = 0; y < h; y++)
+            {
+                int off = y * w;
+                int tr = 0; bool prev = false;
+                for (int x = 0; x < w; x += 2)
+                {
+                    bool v = m[off + x];
+                    if (v != prev) { tr++; prev = v; }
+                }
+                if (tr >= minRowTrans)
+                {
+                    int y0 = Math.Max(0, y - 3);
+                    int y1 = Math.Min(h - 1, y + 3);
+                    for (int yy = y0; yy <= y1; yy++) keepRow[yy] = true;
+                }
+            }
+
+            int minX = w, maxX = -1, minY = h, maxY = -1;
+            cleanCount = 0;
+            for (int y = 0; y < h; y++)
+            {
+                int off = y * w;
+                if (!keepRow[y])
+                {
+                    Array.Clear(m, off, w);
+                    continue;
+                }
+                for (int x = 0; x < w; x++)
+                {
+                    if (m[off + x])
+                    {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                        if (((x | y) & 1) == 0) cleanCount++;
+                    }
+                }
+            }
+
+            if (maxX < minX || maxY < minY) return new Rectangle(0, 0, w, h);
+            int padX = Math.Max(14, w / 48);
+            int padY = Math.Max(6, h / 14);
+            int cx0 = Math.Max(0, minX - padX);
+            int cy0 = Math.Max(0, minY - padY);
+            int cx1 = Math.Min(w, maxX + 1 + padX);
+            int cy1 = Math.Min(h, maxY + 1 + padY);
+            return Rectangle.FromLTRB(cx0, cy0, cx1, cy1);
+        }
+
+        public static bool[] CropMask(bool[] m, int w, Rectangle localCrop)
+        {
+            int cw = localCrop.Width, ch = localCrop.Height;
+            var sub = new bool[cw * ch];
+            for (int y = 0; y < ch; y++)
+                Array.Copy(m, (localCrop.Top + y) * w + localCrop.Left, sub, y * cw, cw);
+            return sub;
+        }
+
+        /// <summary>
+        /// Coarse 3-level grid signature designed for 3D games with semi-transparent subtitles over animated scenes.
+        /// </summary>
+        public static string StableGridSig(bool[] m, int w, int h, int cols, int rows)
+        {
+            if (w <= 0 || h <= 0) return "";
+            var hitc = new int[cols * rows];
+            var totc = new int[cols * rows];
+            for (int y = 0; y < h; y += 2)
+            {
+                int gy = Math.Min(rows - 1, y * rows / h);
+                int rowOff = y * w;
+                for (int x = 0; x < w; x += 2)
+                {
+                    int gx = Math.Min(cols - 1, x * cols / w);
+                    int idx = gy * cols + gx;
+                    totc[idx]++;
+                    if (m[rowOff + x]) hitc[idx]++;
+                }
+            }
+            var c = new char[cols * rows];
+            for (int i = 0; i < c.Length; i++)
+            {
+                double f = totc[i] == 0 ? 0 : (double)hitc[i] / totc[i];
+                c[i] = f < 0.04 ? '0' : (f < 0.18 ? '1' : '2');
+            }
+            return new string(c);
+        }
+
+        public static bool IsEdgedWhite(byte[] buf, int stride, int W, int H, int x, int y, int minLuma, int maxSat, int darkMax, int rad)
+        {
+            int i = y * stride + x * 4;
+            int b = buf[i], g = buf[i + 1], r = buf[i + 2];
+            int l = (r * 77 + g * 150 + b * 29) >> 8;
+            if (l < minLuma) return false;
+            int maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+            int minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+            if (maxC - minC > maxSat) return false;
+            int yUp = y - rad >= 0 ? y - rad : 0;
+            int yDn = y + rad < H ? y + rad : H - 1;
+            int xLt = x - rad >= 0 ? x - rad : 0;
+            int xRt = x + rad < W ? x + rad : W - 1;
+            if (Luma(buf, stride, x, yUp) <= darkMax) return true;
+            if (Luma(buf, stride, x, yDn) <= darkMax) return true;
+            if (Luma(buf, stride, xLt, y) <= darkMax) return true;
+            if (Luma(buf, stride, xRt, y) <= darkMax) return true;
+            return false;
         }
 
         /// <summary>

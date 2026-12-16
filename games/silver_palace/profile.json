@@ -1,0 +1,90 @@
+{
+  "id": "silver_palace",
+  "name": "白銀之城 (Silver Palace / 白銀の城)",
+  "process_names": [
+    "SilverPalaceClient-Win64-Shipping"
+  ],
+  "window_title_contains": [
+    "白銀の城",
+    "Silver Palace",
+    "白銀之城"
+  ],
+  "source_lang": "ja",
+  "target_lang": "zh-Hant-TW",
+  "poll_ms": 60,
+  "settle_ms": 110,
+  "ocr_target_height": 380,
+  "detector": "silver_palace",
+  "rois": {
+    "speaker": {
+      "x": 0.17,
+      "y": 0.76,
+      "w": 0.66,
+      "h": 0.05
+    },
+    "dialogue": {
+      "x": 0.17,
+      "y": 0.778,
+      "w": 0.67,
+      "h": 0.172
+    },
+    "choices_search": {
+      "x": 0.64,
+      "y": 0.38,
+      "w": 0.32,
+      "h": 0.4
+    }
+  },
+  "detector_config": {
+    "text_x0": 0.17,
+    "text_x1": 0.84,
+    "text_y0": 0.778,
+    "text_y1": 0.95,
+    "bottom_max_avg_luma": 128,
+    "text_min_luma": 182,
+    "text_max_sat": 58,
+    "text_edge_dark_max": 118,
+    "text_min_cov": 0.0024,
+    "text_max_cov": 0.16,
+    "text_max_active_row_frac": 0.48,
+    "text_min_max_trans": 18,
+    "text_min_trans_rows": 7,
+    "tutorial_enabled": 1,
+    "tutorial_bg_max_luma": 55,
+    "tutorial_outer_dark": 0.74,
+    "tutorial_x0": 0.16,
+    "tutorial_x1": 0.84,
+    "tutorial_y0": 0.7,
+    "tutorial_y1": 0.89,
+    "tutorial_max_luma": 60,
+    "tutorial_min_cov": 0.0005,
+    "center_enabled": 1,
+    "center_bg_max_luma": 35,
+    "center_dark_cov": 0.92,
+    "center_x0": 0.14,
+    "center_x1": 0.86,
+    "center_y0": 0.26,
+    "center_y1": 0.74,
+    "choice_require_dialogue": 0,
+    "choice_y0": 0.38,
+    "choice_y1": 0.78,
+    "choice_icon_x0": 0.637,
+    "choice_icon_x1": 0.658,
+    "choice_bg_x0": 0.64,
+    "choice_bg_x1": 0.84,
+    "choice_crop_x1": 0.96,
+    "choice_dark_max": 80,
+    "choice_max_count": 5,
+    "sig_jitter_tol": 0.055,
+    "quest_enabled": 1,
+    "quest_icon_x0": 0.025,
+    "quest_icon_x1": 0.046,
+    "quest_icon_y0": 0.22,
+    "quest_icon_y1": 0.255,
+    "quest_icon_min_cov": 0.21,
+    "quest_x0": 0.046,
+    "quest_x1": 0.185,
+    "quest_y0": 0.222,
+    "quest_y1": 0.288
+  }
+}

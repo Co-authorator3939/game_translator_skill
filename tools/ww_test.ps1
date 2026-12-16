@@ -13,7 +13,7 @@ $src = Join-Path $root 'src'
 $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 $winmd = 'C:\Windows\System32\WinMetadata'
 $exe = Join-Path $env:TEMP 'ww_harness.exe'
-$sources = @('Models.cs', 'OcrEngineService.cs', 'Detectors.cs', 'Detectors.WutheringWaves.cs', 'Detectors.StellaSora.cs') | ForEach-Object { Join-Path $src $_ }
+$sources = @('Models.cs', 'OneOcrProvider.cs', 'RapidOcrProvider.cs', 'OcrEngineService.cs', 'Detectors.cs', 'Detectors.WutheringWaves.cs', 'Detectors.WutheringWavesMain.cs', 'Detectors.HonkaiStarRail.cs', 'Detectors.GenshinImpact.cs', 'Detectors.SilverPalace.cs', 'Detectors.StellaSora.cs') | ForEach-Object { Join-Path $src $_ }
 $sources += (Join-Path $PSScriptRoot 'ww_harness.cs')
 $refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Runtime.dll', 'System.Web.Extensions.dll',
   (Join-Path $fw 'System.Runtime.WindowsRuntime.dll'),

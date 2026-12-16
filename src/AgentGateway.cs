@@ -24,6 +24,7 @@ namespace GameTranslator
         private static readonly int[] Ports = { 47615, 47616, 47617, 47618, 47619 };
 
         private readonly IpcStore _store;
+        private readonly NoteService _noteService;
         private readonly string _ipcDir, _stopFlag, _lastPath, _sessionPath, _speakersPath, _portPath;
         private readonly object _gate = new object();
         private readonly int _handoffAfter;
@@ -38,9 +39,10 @@ namespace GameTranslator
 
         public int Port { get; private set; }
 
-        public AgentGateway(IpcStore store)
+        public AgentGateway(IpcStore store, NoteService noteService = null)
         {
             _store = store;
+            _noteService = noteService;
             _ipcDir = Path.Combine(store.StateDir, "ipc");
             _stopFlag = Path.Combine(_ipcDir, "stop.flag");
             _lastPath = Path.Combine(_ipcDir, "agent_last.json");
@@ -98,6 +100,7 @@ namespace GameTranslator
         public void Dispose()
         {
             _disposed = true;
+            if (_noteService != null) _noteService.SignalShutdown();
             lock (_gate) { Monitor.PulseAll(_gate); }
             try { if (File.Exists(_portPath) && File.ReadAllText(_portPath).Trim() == Port.ToString()) File.Delete(_portPath); } catch { }
             try { if (_listener != null) _listener.Stop(); } catch { }
@@ -149,7 +152,23 @@ namespace GameTranslator
                     int waitSec = 100;
                     if (query.ContainsKey("wait")) int.TryParse(query["wait"], out waitSec);
 
-                    string output = target.StartsWith("/gt") ? Run(mode, reply, waitSec, style, client) : "not found";
+                    string output;
+                    if (target.StartsWith("/gt_note"))
+                    {
+                        int reqId = 0;
+                        if (query.ContainsKey("id")) int.TryParse(query["id"], out reqId);
+                        output = _noteService != null
+                            ? _noteService.HandleWorkerPoll(mode, reqId, reply, waitSec, style, delegate { return IsConnected(client); })
+                            : "not found";
+                    }
+                    else if (target.StartsWith("/gt"))
+                    {
+                        output = Run(mode, reply, waitSec, style, client);
+                    }
+                    else
+                    {
+                        output = "not found";
+                    }
                     if (output == null) return; // client went away while waiting
                     byte[] payload = Encoding.UTF8.GetBytes(output.EndsWith("\n") ? output : output + "\n");
                     string head = "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: " + payload.Length + "\r\nConnection: close\r\n\r\n";

@@ -1,0 +1,122 @@
+[
+  {
+    "file": "01_dlg_kafka.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "02_dlg_kafka_2line.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "03_dlg_danheng.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "04_dlg_himeko.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "05_dlg_bronya.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "06_dlg_march7.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "07_dlg_silverwolf.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "08_dlg_danheng_full.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "09_dlg_march7_full.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "dialogue_speaker"
+  },
+  {
+    "file": "10_narration_1.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "narration"
+  },
+  {
+    "file": "11_narration_2.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "narration"
+  },
+  {
+    "file": "12_narration_inner.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "narration"
+  },
+  {
+    "file": "13_narration_trash.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "narration"
+  },
+  {
+    "file": "14_choices_1.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 1,
+    "scenario": "choices_1"
+  },
+  {
+    "file": "15_choices_4_hover.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 4,
+    "scenario": "choices_4"
+  },
+  {
+    "file": "16_choices_4_himeko.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 4,
+    "scenario": "choices_4"
+  },
+  {
+    "file": "17_cg_ending_subtitle.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "cg_subtitle"
+  },
+  {
+    "file": "18_center_dark_lore.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "scenario": "center_text"
+  },
+  {
+    "file": "19_neg_combat.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_combat"
+  },
+  {
+    "file": "20_neg_exploration.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "scenario": "neg_exploration"
+  }
+]

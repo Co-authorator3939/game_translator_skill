@@ -24,6 +24,7 @@ Local zero-dependency real-time game story translation system designed for **bot
 | `gt_ctl.ps1` | Workspace file-IPC CLI bridge (runs **inside sandbox**, no repeated approval prompts) |
 | `gt` / `gt.ps1` + `src\AgentGateway.cs` (+ `gt_agent.ps1` fallback) | Minimal, error-tolerant translator-subagent front-ends for **Claude Code** (`gt` bash shim, copy in `~/.local/bin/gt`, `style=bash`) and **Antigravity** (`bin\GtMcpBridge.exe` MCP `gt_next`, `style=mcp`, with `gt.ps1` fallback). Both talk to the resident loopback endpoint inside `GameTranslator.exe` (`127.0.0.1:47615+`, port in `state\ipc\gateway_port.txt`) and fall back cleanly to `gt_agent.ps1` (same protocol/state). Keep `AgentGateway.cs` and `gt_agent.ps1` in sync. Prints compact events with a ready-to-fill reply template; validates replies; applies replies directly in memory; tracks id, speaker names (`state\ipc\agent_speakers.json`), handoff count (80, with pre-warm standby at 75) |
 | `prompts\claude_translator.md` & `prompts\antigravity_translator.md` | Tested subagent prompts for Claude Code (`gt`) and Antigravity (`gt.ps1`), also installed into `~/.claude/agents/gt-translator.md` & `~/.gemini/config/agents/gt-translator.md` |
+| `prompts\antigravity_noter.md` | Independent low-tier `gt-noter` subagent prompt for Antigravity MCP notebook inline ghost-text auto-completion (`gt_note_next` / `/gt_note`), isolated from translator history |
 | `build.ps1` | Compiles `src\*.cs` -> `bin\GameTranslator.exe` with built-in Windows `csc.exe` |
 | `DETECTORS.md` | General detector design guide, cross-game pitfalls (gating, translucent box jitter, bilingual overlay self-triggering, choice polarity/hover), and calibration workflow |
 | `games\<game>\profile.json` | Window matchers, relative (`0.0–1.0`) ROIs, game-specific detector thresholds |
@@ -32,6 +33,7 @@ Local zero-dependency real-time game story translation system designed for **bot
 | `tools\lock.ps1` | Cross-agent mutex (`acquire\|release\|status <name> <owner>`). When several agents calibrate games in parallel: hold `desktop` around each activate/act/screenshot burst, hold `gtexe` while building or live-testing `GameTranslator.exe` |
 | `start_translator.bat` | Standalone launcher (double-click to open Companion UI without `computer-use`; run as Admin for elevated games) |
 | `install.ps1` | Portable installer that registers this skill for both Gemini & Claude Code and verifies Windows OCR languages |
+| `task_timer.ps1` & `statusline_usage.ps1` | Session timer & subscription usage delta (`state\usage.json`) for mandatory end-of-task wrap-up reports (5h / weekly % consumed) |
 | `state\current.json` | Live current dialogue, active choices, active archive path, watcher status |
 | `state\archives\<game>_<ts>.jsonl` | Resumable per-session story logs (on launch or game switch, UI shows a log picker to resume an existing archive or start a fresh one; empty sessions never create placeholder files; switchable & renamable in UI) |
 | `state\pinned.json` | Latest **Snip & Ask (`Win+Shift+Q`)** capture or Backlog pinned line (includes `ocr_text`, `image_path`, `question`, and surrounding dialogue context!) |
@@ -40,6 +42,12 @@ Local zero-dependency real-time game story translation system designed for **bot
 ---
 
 ## 1. Starting a Live Translation Session (Main Agent Workflow)
+
+0. **Start session timer & snapshot subscription usage** (see *Wrap-up Report & Subscription Usage* below):
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File <skill_dir>\task_timer.ps1 -Start "<game> translation"
+   ```
+   *(If `state\usage.json` is missing or not yet configured in this environment, note it and prompt the user with the setup instructions below so future runs can record usage automatically.)*
 
 1. **Select game profile** (check `games\` and read `games\<game>\CLAUDE.md` + `glossary.json`; ask the user which game if unclear):
    ```powershell
@@ -63,6 +71,7 @@ Local zero-dependency real-time game story translation system designed for **bot
    - **In Antigravity (Gemini)**: call `invoke_subagent` with `TypeName: "gt-translator"`, `Role: "Story Translator"`, `Prompt: "開始即時翻譯"` (defined in `~/.gemini/config/agents/gt-translator.md`: `model: flash_lite`, `tools: [read_file]` + MCP `call_mcp_tool` only — zero `run_command`/PowerShell overhead, `gt_next` protocol & 80-line seamless pre-warmed handoff baked in; override `Model: "flash"` / `"pro"` on `SWITCH_MODEL:<tier>`). If `gt-translator` is not yet loaded in the current session (agent definitions load at session start), restart `agy` or use `define_subagent` with `EnableMCPTools: true, EnableWriteTools: false` and `prompts\antigravity_translator.md`. No glossary needed in the prompt: `gt_next` prints matched terms per line.
    - **In Claude Code**: call the `Agent` tool with `subagent_type: "gt-translator"` (defined in `~/.claude/agents/gt-translator.md`: haiku, tools Bash + Read only, protocol baked into its system prompt), `run_in_background: true`, prompt `開始即時翻譯`. If that type is not listed (definitions load at session start), use `general-purpose` + `model: "haiku"` and paste `prompts\claude_translator.md` verbatim as the prompt (the **`gt` protocol**, section 2A). No glossary needed in the prompt: `gt` shows the matched terms per line.
    - **Do NOT block the main conversation**: once launched, immediately tell the user translation is live and remain ready for follow-up questions or stop commands.
+   - **Optional — Notebook Inline Auto-Completion (`gt-noter`)**: when the user wants AI inline ghost-text completion in the bottom notebook box (and is not using a local `openai_http` backend), spawn a separate lowest-tier background subagent `gt-noter` (`flash_lite`, `Prompt: "開始筆記自動補全"`). It polls `gt_note_next` (`/gt_note`) completely isolated from `gt-translator`'s conversation history, syncs the notebook tail once on load/change (+ incremental `[SAVED]` deltas on append), and supports the same seamless pre-warmed handoff (`NOTE_HANDOFF_PREWARM` at 46/50 -> `NOTE_HANDOFF_NEEDED` at 50/50).
    - **Important**: Do not run Antigravity and Claude Code translator subagents simultaneously against the same `state\ipc\inbox` (they would compete for events). Stop the other side first before switching.
 
 ---
@@ -81,7 +90,7 @@ One Bash call per line, ~30 output tokens of overhead instead of ~150 for the fu
 
 ## 2B. Antigravity (Gemini): MCP `gt_next` Protocol (preferred for `flash_lite`, zero PowerShell overhead)
 
-Antigravity's `run_command` spawns a new Windows PowerShell 5.1 process per call (~1.0 s overhead). To eliminate that completely, Antigravity registers a tiny resident Stdio MCP bridge (`bin\GtMcpBridge.exe`, compiled from `src\GtMcpBridge.cs`) in `~/.gemini/config/mcp_config.json` under server name `game-translator`, exposing a single tool `gt_next(reply, mode)` that talks directly to `AgentGateway` (`127.0.0.1:<port>/gt?...&style=mcp`, ~5–15 ms round-trip, 0 ms shell spawn).
+Antigravity's `run_command` spawns a new Windows PowerShell 5.1 process per call (~1.0 s overhead). To eliminate that completely, Antigravity registers a tiny resident Stdio MCP bridge (`bin\GtMcpBridge.exe`, compiled from `src\GtMcpBridge.cs`) in `~/.gemini/config/mcp_config.json` under server name `game-translator`, exposing `gt_next(reply, mode)` (for `gt-translator`) and `gt_note_next(id, completion, mode)` (for `gt-noter`) that talks directly to `AgentGateway` (`127.0.0.1:<port>/gt?...&style=mcp`, ~5–15 ms round-trip, 0 ms shell spawn).
 
 - **Agent definition** (`~/.gemini/config/agents/gt-translator.md`): `tools: [call_mcp_tool, read_file]` only — **`run_command` is removed**, physically preventing PowerShell spawns.
 - **Start**: `call_mcp_tool(ServerName="game-translator", ToolName="gt_next", Arguments={"mode": "start"})`
@@ -140,6 +149,7 @@ Whenever the user asks about the current dialogue, a previous line, choices, or 
 - **`Win+Shift+Q`** (or click **`✂ 框選提問`**): Freezes the primary monitor -> drag-select ANY text/paragraph -> crops PNG + padded Windows OCR + focuses the inline **提問欄** (hit Enter or click quick chips `翻譯` / `單字讀音` / `文法拆解` for instant inline answer, AND writes `state\pinned.json` for deep Main Agent follow-up).
 - **`Alt+P`**: Pause / Resume **auto-translation** (while paused, OCR monitoring & Backlog / `history.jsonl` logging continue normally with zero translation calls; resuming does NOT backfill old paused lines; click `↻` / `Alt+R` to translate the current line on demand).
 - **`Alt+R`**: Force immediate re-scan & translate of current dialogue & choices.
+- **Quick Notebook (bottom bar)**: Click `📓 選擇筆記本…` to pick/create a `.txt`/`.md` file, type in the compact 2-line scrollable box, press `Tab` to accept inline ghost-text AI completion (`Esc` dismiss, `Alt+\` or `Ctrl+Space` manual trigger), and `Ctrl+Enter` (or **送出**) to append & save.
 - **Resumable History Archives (`📜 紀錄` bar & Startup Picker)**:
   - Stored in `state\archives\<game>_<yyyyMMdd_HHmmss>.jsonl` (or custom name).
   - **On launch (or when switching to a different game)**, the Companion UI holds capture (`selecting_log`) and displays a **Log Picker** listing saved archives for the current game (with sentence count, last update time, last line preview, and an optional toggle to view other games' archives) alongside a prominent **「＋ 直接開新紀錄」** card (with optional custom chapter name) so lines from different games/chapters are never mixed accidentally.
@@ -151,3 +161,31 @@ Whenever the user asks about the current dialogue, a previous line, choices, or 
   powershell -NoProfile -ExecutionPolicy Bypass -File <skill_dir>\gt_ctl.ps1 cmd -CmdAction stop
   ```
   (Closes `GameTranslator.exe` and writes `stop.flag` so the background translator subagent exits cleanly.)
+---
+
+## 5. Wrap-up Report & Subscription Usage (Every Session)
+
+- Mark major phases as you go when helpful:
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File <skill_dir>\task_timer.ps1 -Phase "<phase>"
+  ```
+- **Mandatory at task end** (when translation stops normally, is aborted, or is blocked): run `task_timer.ps1 -End` and include its output in your final reply:
+  - **Time per phase + total duration**
+  - **Subscription usage consumed: 5h and weekly % (`start -> end` and delta)**
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File <skill_dir>\task_timer.ps1 -End
+  ```
+- **Data source (`state\usage.json`)**:
+  - Written by `statusline_usage.ps1` (or an equivalent agent-specific hook) using the JSON shape `{ts, five_hour:{used_percentage, resets_at}, seven_day:{used_percentage, resets_at}}` (`resets_at` as Unix epoch seconds or ISO-8601).
+  - **Never guess or fabricate usage numbers.** If `state\usage.json` is missing or stale (unconfigured environment, API-key auth, or no status line), report usage as `N/A` and clearly state why.
+- **When the environment is NOT configured yet (ask the user to set it up)**:
+  - Whenever `state\usage.json` is missing or your current agent has no configured usage hook in this environment, **proactively ask the user to configure the environment so usage data can be collected**, giving the exact concrete setup steps for the active agent:
+    - **Claude Code**: ask the user to add `statusLine` in `~/.claude/settings.json` pointing to `statusline_usage.ps1`:
+      ```json
+      "statusLine": {
+        "type": "command",
+        "command": "powershell -NoProfile -ExecutionPolicy Bypass -File <skill_dir>/statusline_usage.ps1"
+      }
+      ```
+    - **Other agents (Antigravity / Gemini, Codex, etc.)**: if your agent has no entry in the list below, check whether a CLI/status command, local cache/log file, or status-line hook exists to read plan usage into the same `state\usage.json` shape (`{ts, five_hour:{used_percentage, resets_at}, seven_day:{used_percentage, resets_at}}`), ask the user for any required environment/CLI setup or permissions, test it, and record your entry below (or explicitly note that no reliable source exists and usage = `N/A`):
+      - Claude Code: `statusline_usage.ps1` as `statusLine` in `~/.claude/settings.json`.

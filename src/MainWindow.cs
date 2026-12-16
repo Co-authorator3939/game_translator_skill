@@ -4,7 +4,9 @@ using System.Drawing;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Threading;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -22,6 +24,7 @@ namespace GameTranslator
         private readonly IpcStore _store;
         private readonly OcrEngineService _ocr;
         private readonly WatcherService _watcher;
+        private readonly NoteService _noteService;
         private readonly UiPrefs _prefs;
         private readonly string _gamesDir;
 
@@ -32,6 +35,8 @@ namespace GameTranslator
         private TextBlock _gameBadge;
         private TextBlock _statusBadge;
         private Border _statusPill;
+        private TextBlock _ocrBadge;
+        private Border _ocrPill;
         private Button _pauseBtn;
         private Button _topmostBtn;
         private ComboBox _backendCombo;
@@ -86,6 +91,26 @@ namespace GameTranslator
         private readonly Dictionary<int, BacklogRowRefs> _backlogRows = new Dictionary<int, BacklogRowRefs>();
         private int _currentDialogueEventId;
 
+        // Quick Notebook + Inline Ghost Text
+        private Button _noteToggleBtn;
+        private Button _noteFileBtn;
+        private TextBlock _noteStatusText;
+        private Button _noteSendBtn;
+        private Border _noteBodyBorder;
+        private TextBox _noteInputBox;
+        private ScrollViewer _noteGhostScroll;
+        private TextBlock _noteGhostTextBlock;
+        private Run _noteGhostPrefixRun;
+        private Run _noteGhostSuffixRun;
+        private TextBlock _notePlaceholder;
+        private DispatcherTimer _noteDebounceTimer;
+        private string _noteGhostPrefix = "";
+        private string _noteGhostSuffix = "";
+        private string _noteLastText = "";
+        private bool _noteImeComposing;
+        private bool _suppressNoteTextChanged;
+        private bool _noteScrollHooked;
+
         // Startup & Switchable Archive Picker Overlay
         private Border _pickerOverlay;
         private TextBlock _pickerGameText;
@@ -114,20 +139,24 @@ namespace GameTranslator
 
         private class BacklogRowRefs
         {
-            public TextBlock Speaker;
-            public TextBlock Zh;
-            public TextBlock Jp;
+            public Border Row;
+            public TextBox Speaker;
+            public TextBox Zh;
+            public TextBox Jp;
             public Button TranslateBtn;
             public HistoryEntry Entry;
         }
 
-        public MainWindow(IpcStore store, OcrEngineService ocr, WatcherService watcher, string gamesDir)
+        public MainWindow(IpcStore store, OcrEngineService ocr, WatcherService watcher, string gamesDir, NoteService noteService = null)
         {
             _store = store;
             _ocr = ocr;
             _watcher = watcher;
+            _noteService = noteService ?? new NoteService(store);
             _gamesDir = gamesDir;
             _prefs = store.LoadPrefs();
+            if (!string.IsNullOrWhiteSpace(_prefs.note_file_path))
+                _noteService.SetNotebookPath(_prefs.note_file_path);
 
             Title = "Game Story Translator";
             Background = BgDark;
@@ -154,6 +183,9 @@ namespace GameTranslator
             _store.CommandReceived += delegate(ControlCommand c) { Dispatcher.BeginInvoke(new Action(delegate { OnCommandReceived(c); })); };
             _store.BackendError += delegate(string err) { Dispatcher.BeginInvoke(new Action(delegate { _eventIdText.Text = "⚠ " + err; })); };
             _store.ArchiveListChanged += delegate { Dispatcher.BeginInvoke(new Action(delegate { RefreshArchiveDropdown(); })); };
+            _ocr.BackendChanged += delegate(string eng, bool fb, string reason) { Dispatcher.BeginInvoke(new Action(delegate { UpdateOcrBadgeUi(); })); };
+            _noteService.CompletionReceived += delegate(NoteCompletionEventArgs args) { Dispatcher.BeginInvoke(new Action(delegate { OnNoteCompletionReceived(args); })); };
+            _noteService.WorkerStatusChanged += delegate(bool online) { Dispatcher.BeginInvoke(new Action(delegate { UpdateNoteStatusHint(); })); };
         }
 
         private void BuildUi()
@@ -165,6 +197,7 @@ namespace GameTranslator
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // 3: Choices
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // 4: Snip Card
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // 5: Backlog
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // 6: Quick Notebook
 
             // === Row 0: Toolbar ===
             var topBar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
@@ -190,8 +223,22 @@ namespace GameTranslator
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = _statusBadge
             };
+            _ocrBadge = new TextBlock { Text = "OCR: " + _ocr.ActiveBackendLabel, FontSize = 11, Foreground = AccentGreen };
+            _ocrPill = new Border
+            {
+                Background = BrushHex(0x0F, 0x29, 0x22),
+                BorderBrush = BrushHex(0x1E, 0x5C, 0x45),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(8, 2, 8, 2),
+                Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = _ocrBadge
+            };
+            UpdateOcrBadgeUi();
             leftInfo.Children.Add(_gameBadge);
             leftInfo.Children.Add(_statusPill);
+            leftInfo.Children.Add(_ocrPill);
             DockPanel.SetDock(leftInfo, Dock.Left);
             topBar.Children.Add(leftInfo);
 
@@ -449,10 +496,15 @@ namespace GameTranslator
                 Background = System.Windows.Media.Brushes.Transparent,
                 BorderThickness = new Thickness(0),
                 IsReadOnly = true,
+                IsReadOnlyCaretVisible = false,
+                FocusVisualStyle = null,
                 TextWrapping = TextWrapping.Wrap,
                 Padding = new Thickness(0),
+                SelectionBrush = AccentCyan,
+                SelectionOpacity = 0.35,
                 Visibility = Visibility.Collapsed
             };
+            AttachSafeCopyHandler(_jpText);
 
             dlgStack.Children.Add(dlgHeader);
             dlgStack.Children.Add(_zhText);
@@ -565,6 +617,7 @@ namespace GameTranslator
                 MaxHeight = 64,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto
             };
+            AttachSafeCopyHandler(_snipOcrBox);
             snipBody.Children.Add(_snipOcrBox);
             Grid.SetRow(snipBody, 1);
             snipGrid.Children.Add(snipBody);
@@ -651,6 +704,7 @@ namespace GameTranslator
                 Margin = new Thickness(0, 2, 0, 0),
                 Visibility = Visibility.Collapsed
             };
+            AttachSafeCopyHandler(_snipAnswerBox);
             Grid.SetRow(_snipAnswerBox, 4);
             snipGrid.Children.Add(_snipAnswerBox);
 
@@ -777,6 +831,11 @@ namespace GameTranslator
             backlogOuter.Child = backlogDock;
             Grid.SetRow(backlogOuter, 5);
             root.Children.Add(backlogOuter);
+
+            // === Row 6: Quick Notebook with Inline Ghost Text ===
+            var noteCard = BuildNotebookCard();
+            Grid.SetRow(noteCard, 6);
+            root.Children.Add(noteCard);
 
             // Host both the normal UI and the startup/switchable archive picker overlay
             var windowHost = new Grid();
@@ -1287,6 +1346,7 @@ namespace GameTranslator
             _store.SavePrefs(_prefs);
             _store.SetBackend(opt, true);
             _eventIdText.Text = "已切換模型：" + opt.label;
+            UpdateNoteStatusHint();
         }
 
         private void ToggleGlossaryCard()
@@ -1438,6 +1498,7 @@ namespace GameTranslator
 
         private void OnClosing(object sender, System.ComponentModel.CancelEventArgs e)
         {
+            if (_noteDebounceTimer != null) _noteDebounceTimer.Stop();
             SaveCurrentWindowBounds();
             try
             {
@@ -1451,6 +1512,29 @@ namespace GameTranslator
             try { if (_overlay != null) _overlay.Close(); } catch { }
             _watcher.Stop();
             _store.Dispose();
+        }
+
+        private void UpdateOcrBadgeUi()
+        {
+            if (_ocrBadge == null || _ocrPill == null || _ocr == null) return;
+            if (_ocr.IsFallback)
+            {
+                _ocrBadge.Text = "⚠ OCR: " + _ocr.ActiveBackendLabel + " (Fallback)";
+                _ocrBadge.Foreground = AccentAmber;
+                _ocrPill.Background = BrushHex(0x2B, 0x22, 0x11);
+                _ocrPill.BorderBrush = BrushHex(0x6B, 0x50, 0x1B);
+                _ocrPill.ToolTip = string.IsNullOrEmpty(_ocr.FallbackReason)
+                    ? "OneOCR 不可用，目前已自動降級至備援引擎"
+                    : _ocr.FallbackReason;
+            }
+            else
+            {
+                _ocrBadge.Text = "OCR: " + _ocr.ActiveBackendLabel;
+                _ocrBadge.Foreground = AccentGreen;
+                _ocrPill.Background = BrushHex(0x0F, 0x29, 0x22);
+                _ocrPill.BorderBrush = BrushHex(0x1E, 0x5C, 0x45);
+                _ocrPill.ToolTip = "本機 OneOCR 神經網路引擎辨識中";
+            }
         }
 
         private void UpdateStatusUi(string status)
@@ -1494,34 +1578,64 @@ namespace GameTranslator
 
         private void OnEventEmitted(OcrEvent ev, bool skipTranslation)
         {
-            if (!skipTranslation) UpdateStatusUi("translating");
+            var entry = _store.GetEntryById(ev.id);
+            bool isCacheHit = !skipTranslation && entry != null
+                && string.Equals(entry.notes, "cache_hit", StringComparison.Ordinal)
+                && ((ev.type == "dialogue" && !string.IsNullOrWhiteSpace(entry.zh))
+                    || (ev.type == "choices" && entry.choices_zh != null && entry.choices_zh.Count > 0));
+
+            if (!skipTranslation && !isCacheHit) UpdateStatusUi("translating");
+            else if (isCacheHit) UpdateStatusUi(_watcher.IsPaused ? "paused" : "monitoring");
+
             if (ev.type == "dialogue")
             {
                 _currentDialogueEventId = ev.id;
-                _speakerText.Text = string.IsNullOrEmpty(ev.speaker) ? "旁白" : ev.speaker;
-                _jpText.Text = ev.jp;
-                _jpText.Visibility = Visibility.Visible;
-                // Hide stale overlay text immediately once a new dialogue line is detected until the new translation arrives
-                if (_overlay != null) _overlay.ClearDialogue();
-                if (skipTranslation)
+                if (isCacheHit)
                 {
-                    _eventIdText.Text = string.Format("#{0} 僅記錄原文（點 ↻ 可單句翻譯）", ev.id);
-                    _zhText.Text = "（翻譯已暫停，僅記錄原文）";
-                    _zhText.Opacity = 0.65;
+                    _speakerText.Text = FormatSpeaker(entry.speaker, entry.speaker_zh);
+                    _eventIdText.Text = string.Format("#{0} · 快取", entry.id);
+                    _zhText.Text = entry.zh;
+                    _zhText.Opacity = 1.0;
+                    _jpText.Text = !string.IsNullOrWhiteSpace(entry.jp_fixed) ? entry.jp_fixed : entry.jp;
+                    _jpText.Visibility = Visibility.Visible;
+                    if (_overlay != null)
+                        _overlay.UpdateDialogue(!string.IsNullOrWhiteSpace(entry.speaker_zh) ? entry.speaker_zh : entry.speaker, entry.zh);
                 }
                 else
                 {
-                    _eventIdText.Text = string.Format("#{0} 翻譯中…", ev.id);
-                    _zhText.Opacity = 0.45;
+                    _speakerText.Text = string.IsNullOrEmpty(ev.speaker) ? "旁白" : ev.speaker;
+                    _jpText.Text = ev.jp;
+                    _jpText.Visibility = Visibility.Visible;
+                    // Hide stale overlay text immediately once a new dialogue line is detected until the new translation arrives
+                    if (_overlay != null) _overlay.ClearDialogue();
+                    if (skipTranslation)
+                    {
+                        _eventIdText.Text = string.Format("#{0} 僅記錄原文（點 ↻ 可單句翻譯）", ev.id);
+                        _zhText.Text = "（翻譯已暫停，僅記錄原文）";
+                        _zhText.Opacity = 0.65;
+                    }
+                    else
+                    {
+                        _eventIdText.Text = string.Format("#{0} 翻譯中…", ev.id);
+                        _zhText.Opacity = 0.45;
+                    }
                 }
-                AddOrUpdateBacklogRow(_store.GetEntryById(ev.id));
+                AddOrUpdateBacklogRow(entry);
             }
             else if (ev.type == "choices")
             {
                 _currentChoicesEventId = ev.id;
-                if (_overlay != null) _overlay.ClearChoices();
-                RenderChoices(ev.choices, null, !skipTranslation);
-                AddOrUpdateBacklogRow(_store.GetEntryById(ev.id));
+                if (isCacheHit)
+                {
+                    RenderChoices(entry.choices, entry.choices_zh, false);
+                    if (_overlay != null) _overlay.UpdateChoices(entry.choices_zh);
+                }
+                else
+                {
+                    if (_overlay != null) _overlay.ClearChoices();
+                    RenderChoices(ev.choices, null, !skipTranslation);
+                }
+                AddOrUpdateBacklogRow(entry);
             }
         }
 
@@ -1732,50 +1846,118 @@ namespace GameTranslator
             copyBtn.Click += delegate
             {
                 var cur = _store.GetEntryById(capturedId);
-                if (cur != null) CopySafe(!string.IsNullOrEmpty(cur.jp_fixed) ? cur.jp_fixed : cur.jp);
+                if (cur != null)
+                {
+                    string txt = !string.IsNullOrEmpty(cur.jp_fixed) ? cur.jp_fixed : (!string.IsNullOrEmpty(cur.jp) ? cur.jp : FormatBacklogJp(cur));
+                    CopySafe(txt);
+                }
+            };
+            var delBtn = MakeButton("🗑", BgCardAlt, BrushHex(0xF8, 0x71, 0x71));
+            delBtn.Padding = new Thickness(5, 1, 5, 1);
+            delBtn.ToolTip = "刪除這一句紀錄";
+            delBtn.Click += delegate
+            {
+                DeleteBacklogRow(capturedId);
             };
             actions.Children.Add(transBtn);
             actions.Children.Add(pinBtn);
             actions.Children.Add(copyBtn);
+            actions.Children.Add(delBtn);
             DockPanel.SetDock(actions, Dock.Right);
             dock.Children.Add(actions);
 
             var txtCol = new StackPanel();
-            var spkTb = new TextBlock
-            {
-                Text = FormatBacklogHeader(entry),
-                FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = entry.type == "choices" ? AccentAmber : AccentCyan
-            };
-            var zhTb = new TextBlock
-            {
-                Text = FormatBacklogZh(entry),
-                FontSize = Math.Max(13, _prefs.font_size - 4),
-                Foreground = TextPrimary,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 1, 0, 1)
-            };
-            var jpTb = new TextBlock
-            {
-                Text = FormatBacklogJp(entry),
-                FontSize = Math.Max(11, _prefs.font_size - 6),
-                Foreground = TextSecondary,
-                TextWrapping = TextWrapping.Wrap
-            };
+            var spkTb = MakeSelectableBacklogBox(
+                FormatBacklogHeader(entry),
+                11.5,
+                entry.type == "choices" ? AccentAmber : AccentCyan,
+                FontWeights.SemiBold,
+                new Thickness(0));
+            var zhTb = MakeSelectableBacklogBox(
+                FormatBacklogZh(entry),
+                Math.Max(13, _prefs.font_size - 4),
+                TextPrimary,
+                FontWeights.Normal,
+                new Thickness(0, 1, 0, 1));
+            var jpTb = MakeSelectableBacklogBox(
+                FormatBacklogJp(entry),
+                Math.Max(11, _prefs.font_size - 6),
+                TextSecondary,
+                FontWeights.Normal,
+                new Thickness(0));
             txtCol.Children.Add(spkTb);
             txtCol.Children.Add(zhTb);
             txtCol.Children.Add(jpTb);
             dock.Children.Add(txtCol);
 
+            border.Tag = entry.id;
             border.Child = dock;
             _backlogPanel.Children.Add(border);
-            _backlogRows[entry.id] = new BacklogRowRefs { Speaker = spkTb, Zh = zhTb, Jp = jpTb, TranslateBtn = transBtn, Entry = entry };
+            _backlogRows[entry.id] = new BacklogRowRefs { Row = border, Speaker = spkTb, Zh = zhTb, Jp = jpTb, TranslateBtn = transBtn, Entry = entry };
 
             if (_backlogPanel.Children.Count > 120)
+            {
+                var oldest = _backlogPanel.Children[0] as FrameworkElement;
+                if (oldest != null && oldest.Tag is int)
+                    _backlogRows.Remove((int)oldest.Tag);
                 _backlogPanel.Children.RemoveAt(0);
+            }
 
             _backlogScroll.ScrollToEnd();
+        }
+
+        private void DeleteBacklogRow(int entryId)
+        {
+            _store.DeleteEntry(entryId);
+            BacklogRowRefs refs;
+            if (_backlogRows.TryGetValue(entryId, out refs))
+            {
+                if (refs.Row != null) _backlogPanel.Children.Remove(refs.Row);
+                _backlogRows.Remove(entryId);
+            }
+
+            if (entryId == _currentChoicesEventId)
+            {
+                _choicesCard.Visibility = Visibility.Collapsed;
+                _currentChoicesEventId = 0;
+                if (_overlay != null) _overlay.ClearChoices();
+            }
+
+            if (entryId == _currentDialogueEventId)
+            {
+                _currentDialogueEventId = 0;
+                var list = _store.GetHistorySnapshot();
+                HistoryEntry latest = null;
+                for (int i = list.Count - 1; i >= 0; i--)
+                {
+                    if (list[i].type == "dialogue") { latest = list[i]; break; }
+                }
+                if (latest != null)
+                {
+                    _currentDialogueEventId = latest.id;
+                    _speakerText.Text = FormatSpeaker(latest.speaker, latest.speaker_zh);
+                    _eventIdText.Text = string.Format("#{0}", latest.id);
+                    _zhText.Text = string.IsNullOrEmpty(latest.zh) ? "(等待翻譯)" : latest.zh;
+                    _zhText.Opacity = 1.0;
+                    _jpText.Text = !string.IsNullOrWhiteSpace(latest.jp_fixed) ? latest.jp_fixed : latest.jp;
+                    _jpText.Visibility = Visibility.Visible;
+                    if (_overlay != null)
+                    {
+                        if (string.IsNullOrEmpty(latest.zh)) _overlay.UpdateDialogue("", "");
+                        else _overlay.UpdateDialogue(!string.IsNullOrWhiteSpace(latest.speaker_zh) ? latest.speaker_zh : (latest.speaker ?? ""), latest.zh);
+                    }
+                }
+                else
+                {
+                    _speakerText.Text = "等待遊戲劇情對話…";
+                    _eventIdText.Text = "";
+                    _zhText.Text = "等待下一句遊戲對話…";
+                    _zhText.Opacity = 1.0;
+                    _jpText.Text = "";
+                    _jpText.Visibility = Visibility.Collapsed;
+                    if (_overlay != null) _overlay.UpdateDialogue("", "");
+                }
+            }
         }
 
         private void TriggerSnip()
@@ -2070,10 +2252,529 @@ namespace GameTranslator
             return !string.IsNullOrWhiteSpace(e.jp_fixed) ? e.jp_fixed : (e.jp ?? "");
         }
 
-        private static void CopySafe(string text)
+        private Border BuildNotebookCard()
+        {
+            var card = new Border
+            {
+                Background = BgCard,
+                BorderBrush = BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(8, 5, 8, 6),
+                Margin = new Thickness(0, 6, 0, 0)
+            };
+
+            var stack = new StackPanel();
+            var hdr = new DockPanel();
+
+            var rightBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _noteStatusText = new TextBlock
+            {
+                Text = "Tab 補全 · Ctrl+Enter 送出",
+                FontSize = 10.5,
+                Foreground = TextMuted,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 0)
+            };
+            _noteSendBtn = MakeButton("送出", BrushHex(0x02, 0x84, 0xC7), System.Windows.Media.Brushes.White);
+            _noteSendBtn.Padding = new Thickness(8, 1, 8, 1);
+            _noteSendBtn.FontSize = 11.5;
+            _noteSendBtn.FontWeight = FontWeights.SemiBold;
+            _noteSendBtn.ToolTip = "將筆記附加寫入檔案並存檔（Ctrl+Enter）";
+            _noteSendBtn.Click += delegate { SubmitNote(); };
+            rightBtns.Children.Add(_noteStatusText);
+            rightBtns.Children.Add(_noteSendBtn);
+            DockPanel.SetDock(rightBtns, Dock.Right);
+            hdr.Children.Add(rightBtns);
+
+            var leftBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _noteToggleBtn = MakeButton(_prefs.note_collapsed ? "▸" : "▾", BgCardAlt, TextSecondary);
+            _noteToggleBtn.Padding = new Thickness(5, 0, 5, 1);
+            _noteToggleBtn.FontSize = 11;
+            _noteToggleBtn.ToolTip = "收合／展開筆記框";
+            _noteToggleBtn.Click += delegate { ToggleNotebookCollapsed(); };
+
+            _noteFileBtn = MakeButton(FormatNotebookButtonLabel(), BgCardAlt, AccentCyan);
+            _noteFileBtn.Padding = new Thickness(7, 1, 7, 1);
+            _noteFileBtn.FontSize = 11.5;
+            _noteFileBtn.MaxWidth = 220;
+            _noteFileBtn.ToolTip = string.IsNullOrEmpty(_noteService.NotebookPath) ? "選擇或建立筆記本檔案（.txt / .md）" : _noteService.NotebookPath;
+            _noteFileBtn.Click += delegate { PickNotebookFile(); };
+
+            leftBtns.Children.Add(_noteToggleBtn);
+            leftBtns.Children.Add(_noteFileBtn);
+            hdr.Children.Add(leftBtns);
+            stack.Children.Add(hdr);
+
+            // Compact 2-line scrollable editor with VS Code-style inline ghost text
+            _noteBodyBorder = new Border
+            {
+                Background = BgDark,
+                BorderBrush = BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                Margin = new Thickness(0, 5, 0, 0),
+                Height = 48,
+                Visibility = _prefs.note_collapsed ? Visibility.Collapsed : Visibility.Visible
+            };
+
+            var editorGrid = new Grid();
+
+            _noteGhostPrefixRun = new Run("") { Foreground = System.Windows.Media.Brushes.Transparent };
+            _noteGhostSuffixRun = new Run("") { Foreground = TextMuted };
+            _noteGhostTextBlock = new TextBlock
+            {
+                FontSize = 13,
+                FontFamily = FontFamily,
+                TextWrapping = TextWrapping.Wrap,
+                Padding = new Thickness(7, 4, 22, 4),
+                IsHitTestVisible = false
+            };
+            _noteGhostTextBlock.Inlines.Add(_noteGhostPrefixRun);
+            _noteGhostTextBlock.Inlines.Add(_noteGhostSuffixRun);
+
+            _noteGhostScroll = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                IsHitTestVisible = false,
+                Focusable = false,
+                Content = _noteGhostTextBlock
+            };
+
+            _notePlaceholder = new TextBlock
+            {
+                Text = "輸入筆記…（停頓自動補全 · Tab 接受 · Alt+\\ 手動觸發 · Ctrl+Enter 送出）",
+                FontSize = 12,
+                Foreground = TextMuted,
+                Margin = new Thickness(8, 5, 8, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                IsHitTestVisible = false
+            };
+
+            _noteInputBox = new TextBox
+            {
+                Background = System.Windows.Media.Brushes.Transparent,
+                Foreground = TextPrimary,
+                CaretBrush = AccentCyan,
+                BorderThickness = new Thickness(0),
+                FontSize = 13,
+                FontFamily = FontFamily,
+                Padding = new Thickness(5, 4, 5, 4),
+                AcceptsReturn = true,
+                AcceptsTab = false,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            };
+            AttachSafeCopyHandler(_noteInputBox);
+
+            TextCompositionManager.AddPreviewTextInputStartHandler(_noteInputBox, delegate
+            {
+                _noteImeComposing = true;
+                ClearNoteGhost();
+            });
+            TextCompositionManager.AddPreviewTextInputUpdateHandler(_noteInputBox, delegate(object s, TextCompositionEventArgs te)
+            {
+                string comp = te.TextComposition != null ? te.TextComposition.CompositionText : "";
+                _noteImeComposing = !string.IsNullOrEmpty(comp);
+                if (_noteImeComposing) ClearNoteGhost();
+            });
+            TextCompositionManager.AddPreviewTextInputHandler(_noteInputBox, delegate
+            {
+                _noteImeComposing = false;
+            });
+            _noteInputBox.LostKeyboardFocus += delegate { _noteImeComposing = false; };
+
+            _noteInputBox.Loaded += delegate
+            {
+                if (_noteScrollHooked) return;
+                var innerSv = FindVisualChild<ScrollViewer>(_noteInputBox);
+                if (innerSv != null)
+                {
+                    _noteScrollHooked = true;
+                    innerSv.ScrollChanged += delegate(object s, ScrollChangedEventArgs se)
+                    {
+                        if (_noteGhostScroll != null)
+                        {
+                            _noteGhostScroll.ScrollToVerticalOffset(se.VerticalOffset);
+                            if (se.ViewportWidth > 0)
+                                _noteGhostTextBlock.Width = se.ViewportWidth;
+                        }
+                    };
+                }
+            };
+            _noteInputBox.TextChanged += OnNoteInputTextChanged;
+            _noteInputBox.SelectionChanged += OnNoteInputSelectionChanged;
+            _noteInputBox.PreviewKeyDown += OnNoteInputPreviewKeyDown;
+
+            editorGrid.Children.Add(_noteGhostScroll);
+            editorGrid.Children.Add(_notePlaceholder);
+            editorGrid.Children.Add(_noteInputBox);
+            _noteBodyBorder.Child = editorGrid;
+            stack.Children.Add(_noteBodyBorder);
+
+            _noteDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
+            _noteDebounceTimer.Tick += delegate
+            {
+                _noteDebounceTimer.Stop();
+                TriggerNoteCompletion(false);
+            };
+
+            card.Child = stack;
+            UpdateNoteStatusHint();
+            return card;
+        }
+
+        private static T FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+        {
+            if (parent == null) return null;
+            int count = VisualTreeHelper.GetChildrenCount(parent);
+            for (int i = 0; i < count; i++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, i);
+                var typed = child as T;
+                if (typed != null) return typed;
+                var found = FindVisualChild<T>(child);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private string FormatNotebookButtonLabel()
+        {
+            string p = _noteService != null ? _noteService.NotebookPath : "";
+            if (string.IsNullOrEmpty(p)) return "📓 選擇筆記本…";
+            string name = Path.GetFileName(p);
+            return "📓 " + (string.IsNullOrEmpty(name) ? p : name);
+        }
+
+        private void ToggleNotebookCollapsed()
+        {
+            _prefs.note_collapsed = !_prefs.note_collapsed;
+            _noteBodyBorder.Visibility = _prefs.note_collapsed ? Visibility.Collapsed : Visibility.Visible;
+            _noteToggleBtn.Content = _prefs.note_collapsed ? "▸" : "▾";
+            _store.SavePrefs(_prefs);
+        }
+
+        private bool PickNotebookFile()
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "選擇或建立筆記本檔案",
+                Filter = "筆記檔案 (*.txt;*.md)|*.txt;*.md|所有檔案 (*.*)|*.*",
+                CheckFileExists = false,
+                CheckPathExists = true
+            };
+            string cur = _noteService.NotebookPath;
+            if (!string.IsNullOrEmpty(cur))
+            {
+                try
+                {
+                    string dir = Path.GetDirectoryName(cur);
+                    if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) dlg.InitialDirectory = dir;
+                    dlg.FileName = Path.GetFileName(cur);
+                }
+                catch { }
+            }
+            if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FileName))
+            {
+                _noteService.SetNotebookPath(dlg.FileName);
+                _prefs.note_file_path = dlg.FileName;
+                _store.SavePrefs(_prefs);
+                _noteFileBtn.Content = FormatNotebookButtonLabel();
+                _noteFileBtn.ToolTip = dlg.FileName;
+                UpdateNoteStatusHint();
+                return true;
+            }
+            return false;
+        }
+
+        private void UpdateNoteStatusHint()
+        {
+            if (_noteStatusText == null) return;
+            if (string.IsNullOrEmpty(_noteService.NotebookPath))
+            {
+                _noteStatusText.Text = "請先選筆記本";
+                _noteStatusText.Foreground = AccentAmber;
+                return;
+            }
+            if (_noteService.IsWorkerActive)
+            {
+                _noteStatusText.Text = "● AI 補全就緒";
+                _noteStatusText.Foreground = AccentGreen;
+                return;
+            }
+            BackendOption b = _store.ActiveBackend;
+            if (b != null && b.mode == "openai_http")
+            {
+                _noteStatusText.Text = "● 本地 AI 補全";
+                _noteStatusText.Foreground = AccentCyan;
+                return;
+            }
+            _noteStatusText.Text = "Tab 補全 · Ctrl+Enter 送出";
+            _noteStatusText.Foreground = TextMuted;
+        }
+
+        private void SetNoteGhost(string prefix, string suffix)
+        {
+            _noteGhostPrefix = prefix ?? "";
+            _noteGhostSuffix = suffix ?? "";
+            if (_noteGhostPrefixRun != null) _noteGhostPrefixRun.Text = _noteGhostPrefix;
+            if (_noteGhostSuffixRun != null) _noteGhostSuffixRun.Text = _noteGhostSuffix;
+        }
+
+        private void ClearNoteGhost()
+        {
+            if (_noteGhostSuffix.Length == 0 && _noteGhostPrefix.Length == 0) return;
+            SetNoteGhost("", "");
+        }
+
+        private void OnNoteInputTextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressNoteTextChanged) return;
+            string text = _noteInputBox.Text ?? "";
+            _notePlaceholder.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            // Keep ghost text smoothly if user kept typing a matching prefix of the ghost suggestion
+            if (_noteGhostSuffix.Length > 0 && text.Length > _noteLastText.Length &&
+                text.StartsWith(_noteLastText, StringComparison.Ordinal) &&
+                _noteInputBox.CaretIndex == text.Length && _noteInputBox.SelectionLength == 0)
+            {
+                string typedDelta = text.Substring(_noteLastText.Length);
+                if (_noteGhostSuffix.StartsWith(typedDelta, StringComparison.Ordinal))
+                {
+                    string rem = _noteGhostSuffix.Substring(typedDelta.Length);
+                    SetNoteGhost(text, rem);
+                    _noteLastText = text;
+                    return;
+                }
+            }
+
+            _noteLastText = text;
+            ClearNoteGhost();
+            _noteDebounceTimer.Stop();
+            _noteService.CancelPending();
+            UpdateNoteStatusHint();
+
+            if (_noteImeComposing || string.IsNullOrWhiteSpace(text)) return;
+            if (_noteInputBox.CaretIndex != text.Length || _noteInputBox.SelectionLength > 0) return;
+            if (text.Trim().Length < 2) return;
+
+            _noteDebounceTimer.Start();
+        }
+
+        private void OnNoteInputSelectionChanged(object sender, RoutedEventArgs e)
+        {
+            if (_noteGhostSuffix.Length == 0) return;
+            string text = _noteInputBox.Text ?? "";
+            if (_noteInputBox.SelectionLength > 0 || _noteInputBox.CaretIndex != text.Length)
+                ClearNoteGhost();
+        }
+
+        private void OnNoteInputPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            Key key = (e.Key == Key.System) ? e.SystemKey : e.Key;
+            if (key == Key.Tab && !_noteImeComposing && _noteGhostSuffix.Length > 0)
+            {
+                e.Handled = true;
+                AcceptNoteGhost();
+                return;
+            }
+            if (key == Key.Escape && _noteGhostSuffix.Length > 0)
+            {
+                e.Handled = true;
+                ClearNoteGhost();
+                _noteService.CancelPending();
+                UpdateNoteStatusHint();
+                return;
+            }
+            if (key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+            {
+                e.Handled = true;
+                SubmitNote();
+                return;
+            }
+            if ((key == Key.Oem5 && (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt) ||
+                (key == Key.Space && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control))
+            {
+                e.Handled = true;
+                _noteDebounceTimer.Stop();
+                TriggerNoteCompletion(true);
+                return;
+            }
+        }
+
+        private void AcceptNoteGhost()
+        {
+            if (_noteGhostSuffix.Length == 0) return;
+            string add = _noteGhostSuffix;
+            ClearNoteGhost();
+            _suppressNoteTextChanged = true;
+            try
+            {
+                int caret = _noteInputBox.CaretIndex;
+                string cur = _noteInputBox.Text ?? "";
+                string next = cur.Insert(caret, add);
+                _noteInputBox.Text = next;
+                _noteInputBox.CaretIndex = caret + add.Length;
+                _noteLastText = next;
+                _notePlaceholder.Visibility = next.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            finally
+            {
+                _suppressNoteTextChanged = false;
+            }
+            UpdateNoteStatusHint();
+        }
+
+        private void TriggerNoteCompletion(bool manual)
+        {
+            if (_noteImeComposing) return;
+            string text = _noteInputBox.Text ?? "";
+            if (string.IsNullOrWhiteSpace(text)) return;
+            if (!manual && text.Trim().Length < 2) return;
+            if (_noteInputBox.SelectionLength > 0) return;
+
+            int caret = _noteInputBox.CaretIndex;
+            if (caret != text.Length) return; // inline ghost text renders at end of input
+            string prefix = text;
+            string suffix = "";
+
+            bool hasBackend = _noteService.IsWorkerActive ||
+                (_store.ActiveBackend != null && _store.ActiveBackend.mode == "openai_http");
+            if (hasBackend)
+            {
+                _noteStatusText.Text = "補全中…";
+                _noteStatusText.Foreground = AccentCyan;
+            }
+            _noteService.RequestCompletion(prefix, suffix);
+        }
+
+        private void OnNoteCompletionReceived(NoteCompletionEventArgs args)
+        {
+            if (args == null) return;
+            if (_noteImeComposing) return;
+            string cur = _noteInputBox.Text ?? "";
+            if (_noteInputBox.SelectionLength > 0 || _noteInputBox.CaretIndex != cur.Length) return;
+            if (!string.Equals(cur, args.Prefix, StringComparison.Ordinal)) return;
+
+            if (string.IsNullOrEmpty(args.Completion))
+            {
+                ClearNoteGhost();
+                UpdateNoteStatusHint();
+                return;
+            }
+
+            SetNoteGhost(cur, args.Completion);
+            _noteStatusText.Text = "Tab 接受 · Esc 取消";
+            _noteStatusText.Foreground = AccentGreen;
+        }
+
+        private void SubmitNote()
+        {
+            string text = (_noteInputBox.Text ?? "").TrimEnd('\r', '\n');
+            if (string.IsNullOrWhiteSpace(text)) return;
+
+            if (string.IsNullOrEmpty(_noteService.NotebookPath))
+            {
+                if (!PickNotebookFile()) return;
+            }
+
+            string err;
+            if (_noteService.AppendNote(text, out err))
+            {
+                _noteDebounceTimer.Stop();
+                _noteService.CancelPending();
+                ClearNoteGhost();
+                _suppressNoteTextChanged = true;
+                try
+                {
+                    _noteInputBox.Text = "";
+                    _noteLastText = "";
+                    _notePlaceholder.Visibility = Visibility.Visible;
+                }
+                finally
+                {
+                    _suppressNoteTextChanged = false;
+                }
+                _noteStatusText.Text = "✔ 已寫入 " + Path.GetFileName(_noteService.NotebookPath);
+                _noteStatusText.Foreground = AccentGreen;
+            }
+            else
+            {
+                _noteStatusText.Text = "⚠ " + err;
+                _noteStatusText.Foreground = AccentAmber;
+            }
+        }
+
+        private TextBox MakeSelectableBacklogBox(string text, double fontSize, System.Windows.Media.Brush foreground, FontWeight fontWeight, Thickness margin)
+        {
+            var tb = new TextBox
+            {
+                Text = text ?? "",
+                FontSize = fontSize,
+                FontWeight = fontWeight,
+                Foreground = foreground,
+                Background = System.Windows.Media.Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                IsReadOnly = true,
+                IsReadOnlyCaretVisible = false,
+                FocusVisualStyle = null,
+                TextWrapping = TextWrapping.Wrap,
+                Padding = new Thickness(0),
+                Margin = margin,
+                SelectionBrush = AccentCyan,
+                SelectionOpacity = 0.35
+            };
+            AttachSafeCopyHandler(tb);
+            tb.PreviewMouseWheel += delegate(object s, MouseWheelEventArgs we)
+            {
+                if (_backlogScroll != null)
+                {
+                    _backlogScroll.ScrollToVerticalOffset(_backlogScroll.VerticalOffset - we.Delta * 0.5);
+                    we.Handled = true;
+                }
+            };
+            return tb;
+        }
+
+        private void AttachSafeCopyHandler(TextBox tb)
+        {
+            if (tb == null) return;
+            CommandManager.AddPreviewExecutedHandler(tb, new ExecutedRoutedEventHandler(delegate(object sender, ExecutedRoutedEventArgs e)
+            {
+                if (e.Command == ApplicationCommands.Copy)
+                {
+                    var box = sender as TextBox;
+                    if (box != null && !string.IsNullOrEmpty(box.SelectedText))
+                    {
+                        CopySafe(box.SelectedText);
+                        e.Handled = true;
+                    }
+                }
+            }));
+        }
+
+        private void CopySafe(string text)
         {
             if (string.IsNullOrEmpty(text)) return;
-            try { Clipboard.SetText(text); } catch { }
+            IntPtr owner = _hwndSource != null ? _hwndSource.Handle : IntPtr.Zero;
+            if (Native.SetClipboardUnicodeText(text, owner)) return;
+
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                try
+                {
+                    Clipboard.Clear();
+                    Clipboard.SetDataObject(text, true);
+                    return;
+                }
+                catch
+                {
+                    System.Threading.Thread.Sleep(20);
+                }
+            }
         }
 
         private static SolidColorBrush BrushHex(byte r, byte g, byte b)

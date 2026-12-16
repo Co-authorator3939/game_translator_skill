@@ -15,25 +15,107 @@ using Windows.Storage.Streams;
 
 namespace GameTranslator
 {
-    public class OcrEngineService
+    public class OcrEngineService : IDisposable
     {
-        private OcrEngine _engine;
+        private readonly object _sync = new object();
+        private OcrEngine _winEngine;
+        private OneOcrProvider _oneOcr;
+        private RapidOcrProvider _rapidOcr;
         private string _langTag;
+        private string _rootDir;
+        private bool _disposed;
 
         public string ActiveLanguage { get { return _langTag; } }
+        public string ActiveBackend { get; private set; }      // "oneocr", "rapidocr", "windows_ocr"
+        public string ActiveBackendLabel { get; private set; } // "OneOCR", "RapidOCR", "WinOCR"
+        public bool IsFallback { get; private set; }
+        public string FallbackReason { get; private set; }
+        public bool PrefersRawImage { get { return _oneOcr != null || _rapidOcr != null; } }
 
-        public OcrEngineService(string languageTag)
+        public event Action<string, bool, string> BackendChanged;
+
+        public OcrEngineService(string languageTag, string rootDir = "")
         {
+            _rootDir = rootDir ?? "";
+            ActiveBackend = "windows_ocr";
+            ActiveBackendLabel = "WinOCR";
+            IsFallback = false;
+            FallbackReason = "";
             Initialize(languageTag);
         }
 
         public void Initialize(string languageTag)
         {
-            _langTag = string.IsNullOrEmpty(languageTag) ? "ja" : languageTag;
+            bool notify = false;
+            string notifyBackend = null;
+            bool notifyFallback = false;
+            string notifyReason = null;
+
+            lock (_sync)
+            {
+                if (_disposed) return;
+                _langTag = string.IsNullOrEmpty(languageTag) ? "ja" : languageTag;
+
+                // Keep Windows.Media.Ocr ready as final safety-net fallback
+                InitWinOcr(_langTag);
+
+                // Only initialize neural backends once (translator defaults to Japanese UI)
+                if (_oneOcr != null || _rapidOcr != null) return;
+
+                string oneErr;
+                _oneOcr = OneOcrProvider.TryCreate(_rootDir, out oneErr);
+                if (_oneOcr != null)
+                {
+                    SetBackendLocked("oneocr", "OneOCR", false, "", out notifyBackend, out notifyFallback, out notifyReason);
+                    notify = true;
+                }
+                else
+                {
+                    string rapidErr;
+                    _rapidOcr = RapidOcrProvider.TryCreate(_rootDir, _langTag, out rapidErr);
+                    if (_rapidOcr != null)
+                    {
+                        SetBackendLocked("rapidocr", "RapidOCR", true,
+                            "OneOCR 不可用（" + oneErr + "），已自動降級至本機開源神經網路 RapidOCR",
+                            out notifyBackend, out notifyFallback, out notifyReason);
+                        notify = true;
+                    }
+                    else
+                    {
+                        SetBackendLocked("windows_ocr", "WinOCR", true,
+                            "OneOCR 不可用（" + oneErr + "）；RapidOCR 亦不可用（" + rapidErr + "），已降級至內建 Windows.Media.Ocr",
+                            out notifyBackend, out notifyFallback, out notifyReason);
+                        notify = true;
+                    }
+                }
+            }
+            if (notify) RaiseBackendChanged(notifyBackend, notifyFallback, notifyReason);
+        }
+
+        private void SetBackendLocked(string backend, string label, bool isFallback, string reason,
+            out string outBackend, out bool outFallback, out string outReason)
+        {
+            ActiveBackend = backend;
+            ActiveBackendLabel = label;
+            IsFallback = isFallback;
+            FallbackReason = reason ?? "";
+            outBackend = ActiveBackend;
+            outFallback = IsFallback;
+            outReason = FallbackReason;
+        }
+
+        private void RaiseBackendChanged(string backend, bool isFallback, string reason)
+        {
+            var h = BackendChanged;
+            if (h != null) h(backend, isFallback, reason);
+        }
+
+        private void InitWinOcr(string languageTag)
+        {
             OcrEngine eng = null;
             try
             {
-                var lang = new Language(_langTag);
+                var lang = new Language(languageTag);
                 if (OcrEngine.IsLanguageSupported(lang))
                     eng = OcrEngine.TryCreateFromLanguage(lang);
             }
@@ -53,9 +135,7 @@ namespace GameTranslator
                     _langTag = avail[0].LanguageTag;
                 }
             }
-            if (eng == null)
-                throw new InvalidOperationException("No Windows OCR language pack installed.");
-            _engine = eng;
+            _winEngine = eng;
         }
 
         private static T AwaitOp<T>(IAsyncOperation<T> op)
@@ -70,31 +150,145 @@ namespace GameTranslator
         }
 
         /// <summary>
-        /// Runs Windows OCR with quiet edge padding. Tries 1x native resolution first (Windows OCR degrades
-        /// on over-magnified large fonts), and only upscales as fallback for tiny text or empty first pass.
+        /// Runs OCR using active backend priority: OneOCR -> RapidOCR -> Windows.Media.Ocr.
+        /// Automatically degrades and notifies listeners if a primary backend fails at runtime.
         /// </summary>
         public List<string> RecognizeLines(Bitmap bmp, int targetHeight)
         {
             if (bmp == null || bmp.Width < 4 || bmp.Height < 4) return new List<string>();
 
-            // Pass 1: native 1x with background-matched border padding (best for crisp 1080p/1440p/4K game fonts & tight snips)
-            var lines = RunOcrPass(bmp, 1.0, true);
-            if (lines.Count > 0) return lines;
+            bool notify = false;
+            string notifyBackend = null;
+            bool notifyFallback = false;
+            string notifyReason = null;
+            List<string> result = null;
 
-            // Pass 2 fallback: upscale if tiny text or 1x returned nothing
-            double scale = 1.8;
-            if (targetHeight > 0 && bmp.Height < targetHeight)
-                scale = Math.Max(1.4, Math.Min(2.2, (double)targetHeight / bmp.Height));
-            lines = RunOcrPass(bmp, scale, true);
-            if (lines.Count > 0) return lines;
+            lock (_sync)
+            {
+                if (_disposed) return new List<string>();
 
-            // Pass 3 fallback: downscale if giant font (> 180px single-line banner)
-            if (bmp.Height > 140)
-                lines = RunOcrPass(bmp, 0.65, true);
-            return lines;
+                // 1) Primary: local Windows 11 OneOCR
+                if (_oneOcr != null)
+                {
+                    try
+                    {
+                        using (var work = PreparePaddedBitmap(bmp, 1.0, 56))
+                        {
+                            var raw = _oneOcr.RecognizeLines(work);
+                            var cleaned = CleanLines(raw);
+                            if (cleaned.Count > 0) return cleaned;
+                        }
+                        // Retry with gentle upscale for tiny crops
+                        if (bmp.Height < 48)
+                        {
+                            using (var work = PreparePaddedBitmap(bmp, 1.6, 56))
+                            {
+                                var raw = _oneOcr.RecognizeLines(work);
+                                var cleaned = CleanLines(raw);
+                                if (cleaned.Count > 0) return cleaned;
+                            }
+                        }
+                        return new List<string>();
+                    }
+                    catch (Exception ex)
+                    {
+                        try { _oneOcr.Dispose(); } catch { }
+                        _oneOcr = null;
+                        string rapidErr;
+                        _rapidOcr = RapidOcrProvider.TryCreate(_rootDir, _langTag, out rapidErr);
+                        if (_rapidOcr != null)
+                            SetBackendLocked("rapidocr", "RapidOCR", true, "OneOCR 執行錯誤（" + ex.Message + "），已自動降級至 RapidOCR",
+                                out notifyBackend, out notifyFallback, out notifyReason);
+                        else
+                            SetBackendLocked("windows_ocr", "WinOCR", true, "OneOCR 執行錯誤（" + ex.Message + "），且 RapidOCR 不可用，已降級至 WinOCR",
+                                out notifyBackend, out notifyFallback, out notifyReason);
+                        notify = true;
+                    }
+                }
+
+                // 2) Fallback #1: local open-source RapidOCR (PP-OCR ONNX)
+                if (_rapidOcr != null)
+                {
+                    try
+                    {
+                        using (var work = PreparePaddedBitmap(bmp, 1.0, 32))
+                        {
+                            var raw = _rapidOcr.RecognizeLines(work);
+                            result = CleanLines(raw);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        try { _rapidOcr.Dispose(); } catch { }
+                        _rapidOcr = null;
+                        SetBackendLocked("windows_ocr", "WinOCR", true,
+                            "RapidOCR 執行錯誤（" + ex.Message + "），已自動降級至內建 Windows.Media.Ocr",
+                            out notifyBackend, out notifyFallback, out notifyReason);
+                        notify = true;
+                    }
+                }
+
+                // 3) Fallback #2: built-in Windows.Media.Ocr
+                if (result == null)
+                {
+                    if (_winEngine == null)
+                    {
+                        result = new List<string>();
+                    }
+                    else
+                    {
+                        var lines = RunWinOcrPass(bmp, 1.0, true);
+                        if (lines.Count == 0)
+                        {
+                            double scale = 1.8;
+                            if (targetHeight > 0 && bmp.Height < targetHeight)
+                                scale = Math.Max(1.4, Math.Min(2.2, (double)targetHeight / bmp.Height));
+                            lines = RunWinOcrPass(bmp, scale, true);
+                        }
+                        if (lines.Count == 0 && bmp.Height > 140)
+                            lines = RunWinOcrPass(bmp, 0.65, true);
+                        result = lines;
+                    }
+                }
+            }
+
+            if (notify) RaiseBackendChanged(notifyBackend, notifyFallback, notifyReason);
+            return result;
         }
 
-        private List<string> RunOcrPass(Bitmap bmp, double scale, bool addPadding)
+        private List<string> CleanLines(List<string> raw)
+        {
+            var result = new List<string>();
+            if (raw == null) return result;
+            foreach (var r in raw)
+            {
+                string c = CleanOcrLine(r, _langTag);
+                if (!string.IsNullOrEmpty(c)) result.Add(c);
+            }
+            return result;
+        }
+
+        private static Bitmap PreparePaddedBitmap(Bitmap bmp, double scale, int minDim)
+        {
+            int nw = Math.Max(4, (int)Math.Round(bmp.Width * scale));
+            int nh = Math.Max(4, (int)Math.Round(bmp.Height * scale));
+            int pad = Math.Max(20, Math.Min(48, nh / 3));
+            int outW = Math.Max(minDim, nw + pad * 2);
+            int outH = Math.Max(minDim, nh + pad * 2);
+            int ox = (outW - nw) / 2;
+            int oy = (outH - nh) / 2;
+
+            var work = new Bitmap(outW, outH, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(work))
+            {
+                g.Clear(SampleEdgeColor(bmp));
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(bmp, ox, oy, nw, nh);
+            }
+            return work;
+        }
+
+        private List<string> RunWinOcrPass(Bitmap bmp, double scale, bool addPadding)
         {
             var result = new List<string>();
             int nw = Math.Max(4, (int)Math.Round(bmp.Width * scale));
@@ -134,7 +328,7 @@ namespace GameTranslator
                     var dec = AwaitOp(BitmapDecoder.CreateAsync(ras));
                     using (var sb = AwaitOp(dec.GetSoftwareBitmapAsync()))
                     {
-                        var ocr = AwaitOp(_engine.RecognizeAsync(sb));
+                        var ocr = AwaitOp(_winEngine.RecognizeAsync(sb));
                         if (ocr != null && ocr.Lines != null)
                         {
                             foreach (var line in ocr.Lines)
@@ -208,6 +402,19 @@ namespace GameTranslator
             }
             s = Regex.Replace(s, @"\s{2,}", " ").Trim();
             return s;
+        }
+
+        public void Dispose()
+        {
+            lock (_sync)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                try { if (_oneOcr != null) _oneOcr.Dispose(); } catch { }
+                try { if (_rapidOcr != null) _rapidOcr.Dispose(); } catch { }
+                _oneOcr = null;
+                _rapidOcr = null;
+            }
         }
     }
 }
