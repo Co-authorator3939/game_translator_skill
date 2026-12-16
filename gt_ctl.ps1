@@ -130,7 +130,6 @@ switch ($Action) {
     if ($cur -and $cur.pid) {
       $p = Get-Process -Id $cur.pid -ErrorAction SilentlyContinue
       if ($p -and $p.ProcessName -eq 'GameTranslator') { $alive = $true }
-      elseif (-not (Test-Path $stopFlag) -and $cur.status -ne 'stopped') { $alive = $true }
     }
     $pending = @(Get-ChildItem -Path $inboxDir -Filter 'event_*.json' -ErrorAction SilentlyContinue).Count
     [ordered]@{

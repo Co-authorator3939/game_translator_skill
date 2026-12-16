@@ -34,6 +34,7 @@ fi
 
 args=(-Mode "$mode" -WaitSec "$WAIT")
 if [ -n "$reply" ]; then
+  mkdir -p "$DIR/state/ipc"
   printf '%s' "$reply" > "$DIR/state/ipc/agent_reply.txt"
   args+=(-ReplyFile "$DIR/state/ipc/agent_reply.txt")
 fi

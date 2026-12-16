@@ -26,6 +26,7 @@ $sources = @(
   (Join-Path $srcDir 'Detectors.SilverPalace.cs'),
   (Join-Path $srcDir 'Detectors.StellaSora.cs'),
   (Join-Path $srcDir 'IpcStore.cs'),
+  (Join-Path $srcDir 'NoteService.cs'),
   (Join-Path $srcDir 'AgentGateway.cs'),
   (Join-Path $srcDir 'WatcherService.cs'),
   (Join-Path $srcDir 'SnipOverlayWindow.cs'),

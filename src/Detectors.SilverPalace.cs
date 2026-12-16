@@ -285,6 +285,7 @@ namespace GameTranslator
             // Verify edged white subtitle text follows immediately to the right of the gold speaker
             int txtX0 = bestRx;
             int txtX1 = (int)(W * p.Cfg("text_x1", 0.84));
+            if (txtX1 - txtX0 < 20) return;
             int txtY0 = Math.Max(0, bestY0 - (int)(H * 0.008));
             int txtY1 = Math.Min(H, bestY1 + (int)(H * 0.085));
             var txtRect = Rectangle.FromLTRB(txtX0, txtY0, txtX1, txtY1);

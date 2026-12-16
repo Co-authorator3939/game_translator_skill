@@ -264,6 +264,8 @@ namespace GameTranslator
         public bool auto_copy_snip { get; set; }
         public string backend_id { get; set; }
         public string display_mode { get; set; } // "secondary", "bilingual", "cover"
+        public string note_file_path { get; set; }
+        public bool note_collapsed { get; set; }
 
         public UiPrefs()
         {
@@ -272,6 +274,8 @@ namespace GameTranslator
             auto_copy_snip = true;
             backend_id = "subagent_lite";
             display_mode = "bilingual";
+            note_file_path = "";
+            note_collapsed = false;
         }
     }
 

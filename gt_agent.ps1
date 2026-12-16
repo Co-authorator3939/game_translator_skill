@@ -31,7 +31,8 @@ $utf8NoBom = New-Object Text.UTF8Encoding($false)
 
 $root = if ($env:GT_DIR) { [IO.Path]::GetFullPath($env:GT_DIR) } else { $PSScriptRoot }
 $scriptDir = $PSScriptRoot
-$retryCmd = if ($Style -eq 'mcp') { 'call_mcp_tool(ServerName="game-translator", ToolName="gt_next", Arguments={})' } elseif ($Style -eq 'ps') { "Set-ExecutionPolicy -Scope Process Bypass; & $scriptDir\gt.ps1" } else { 'gt' }
+$quotedGtPs1 = "'" + (Join-Path $scriptDir 'gt.ps1').Replace("'", "''") + "'"
+$retryCmd = if ($Style -eq 'mcp') { 'call_mcp_tool(ServerName="game-translator", ToolName="gt_next", Arguments={})' } elseif ($Style -eq 'ps') { "Set-ExecutionPolicy -Scope Process Bypass; & $quotedGtPs1" } else { 'gt' }
 $ipcDir = "$root\state\ipc"
 $inboxDir = "$ipcDir\inbox"
 $outboxDir = "$ipcDir\outbox"
@@ -160,7 +161,7 @@ function Show-Event($ev, $speakers) {
     $lines.Add("翻好後呼叫 call_mcp_tool(ServerName=`"game-translator`", ToolName=`"gt_next`", Arguments={`"reply`": `"$tpl`"})")
   } elseif ($Style -eq 'ps') {
     $lines.Add('翻好後執行：')
-    $lines.Add("Set-ExecutionPolicy -Scope Process Bypass; & $scriptDir\gt.ps1 @'")
+    $lines.Add("Set-ExecutionPolicy -Scope Process Bypass; & $quotedGtPs1 @'")
     $lines.Add($tpl)
     $lines.Add("'@")
   } else {

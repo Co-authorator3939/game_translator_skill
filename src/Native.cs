@@ -338,6 +338,89 @@ namespace GameTranslator
             return best;
         }
 
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool OpenClipboard(IntPtr hWndNewOwner);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool CloseClipboard();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool EmptyClipboard();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr GlobalLock(IntPtr hMem);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GlobalUnlock(IntPtr hMem);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr GlobalFree(IntPtr hMem);
+
+        private const uint CF_UNICODETEXT = 13;
+        private const uint GMEM_MOVEABLE = 0x0002;
+        private const uint GMEM_ZEROINIT = 0x0040;
+
+        /// <summary>
+        /// Writes plain UTF-16 text to the Win32 clipboard, explicitly calling EmptyClipboard()
+        /// so prior non-text formats (images, rich/OLE objects) are always overwritten cleanly.
+        /// </summary>
+        public static bool SetClipboardUnicodeText(string text, IntPtr ownerHwnd)
+        {
+            if (text == null) return false;
+            byte[] bytes = Encoding.Unicode.GetBytes(text + "\0");
+            bool opened = false;
+            for (int attempt = 0; attempt < 10; attempt++)
+            {
+                if (OpenClipboard(ownerHwnd))
+                {
+                    opened = true;
+                    break;
+                }
+                System.Threading.Thread.Sleep(15);
+            }
+            if (!opened) return false;
+
+            IntPtr hGlobal = IntPtr.Zero;
+            bool transferred = false;
+            try
+            {
+                if (!EmptyClipboard()) return false;
+                hGlobal = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, (UIntPtr)bytes.Length);
+                if (hGlobal == IntPtr.Zero) return false;
+
+                IntPtr target = GlobalLock(hGlobal);
+                if (target == IntPtr.Zero) return false;
+                try
+                {
+                    Marshal.Copy(bytes, 0, target, bytes.Length);
+                }
+                finally
+                {
+                    GlobalUnlock(hGlobal);
+                }
+
+                if (SetClipboardData(CF_UNICODETEXT, hGlobal) != IntPtr.Zero)
+                {
+                    transferred = true;
+                    return true;
+                }
+                return false;
+            }
+            finally
+            {
+                if (!transferred && hGlobal != IntPtr.Zero)
+                    GlobalFree(hGlobal);
+                CloseClipboard();
+            }
+        }
+
         public static Bitmap CaptureRect(Rectangle r)
         {
             if (r.Width <= 0 || r.Height <= 0) return null;

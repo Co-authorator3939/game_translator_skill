@@ -7,7 +7,7 @@ $src = Join-Path $root 'src'
 $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 $winmd = 'C:\Windows\System32\WinMetadata'
 $out = Join-Path $env:TEMP 'ss_detect.exe'
-$files = @('Models.cs', 'Detectors.cs', 'Detectors.WutheringWaves.cs', 'Detectors.StellaSora.cs', 'OcrEngineService.cs') | ForEach-Object { Join-Path $src $_ }
+$files = @('Models.cs', 'OneOcrProvider.cs', 'RapidOcrProvider.cs', 'OcrEngineService.cs', 'Detectors.cs', 'Detectors.WutheringWaves.cs', 'Detectors.WutheringWavesMain.cs', 'Detectors.HonkaiStarRail.cs', 'Detectors.GenshinImpact.cs', 'Detectors.SilverPalace.cs', 'Detectors.StellaSora.cs') | ForEach-Object { Join-Path $src $_ }
 $newest = ($files + (Join-Path $PSScriptRoot 'ss_detect.cs') | ForEach-Object { (Get-Item $_).LastWriteTime } | Measure-Object -Maximum).Maximum
 if (-not (Test-Path $out) -or (Get-Item $out).LastWriteTime -lt $newest) {
   $refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Web.Extensions.dll', 'System.Runtime.dll',

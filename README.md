@@ -2,7 +2,7 @@
 
 零外部依賴的 Windows 原生即時遊戲劇情翻譯工具，支援 **Antigravity CLI (`agy`)**、**Claude Code**，也可直連本地 **Ollama / Strata** 等 OpenAI 相容模型。
 
-透過本機 Windows OCR 與視窗級擷取（WGC）自動偵測對話與選項，交由輕量翻譯子代理（`flash_lite` / `haiku`）在背景即時翻譯成繁體中文（台灣），同時讓主對話保持空閒，隨時能針對劇情、文法、單字或畫面框選提問。
+本專案**主要專為翻譯日文遊戲（日文 `ja` → 繁體中文台灣用語）所設計**。透過本機神經網路 OCR（OneOCR / RapidOCR，備援 Windows OCR）與視窗級擷取（WGC）自動偵測對話與選項，交由輕量翻譯子代理（`flash_lite` / `haiku`）在背景即時翻譯成繁體中文（台灣），同時讓主對話保持空閒，隨時能針對劇情、文法、單字或畫面框選提問。
 
 ---
 
@@ -51,6 +51,7 @@
      ```
    - **最終保底：Windows 內建日文 OCR（建議安裝）**：若上述兩者皆不可用，自動降級至 `Windows.Media.Ocr`（開啟 **Windows 設定 → 時間與語言 → 語言與地區 → 新增語言 → 日本語（Japanese）** 並勾選 **「光學字元辨識」**）。
    - **降級提醒**：一旦觸發備援，工具列會顯示琥珀色 `⚠ OCR: RapidOCR / WinOCR (Fallback)`（滑鼠懸停可看原因），並同步於 `state\current.json` 與每筆事件寫入 `ocr_engine` / `ocr_fallback` / `ocr_fallback_reason` 供翻譯 Agent 感知。
+   - **語言設計說明**：本工具以**翻譯日文遊戲為主**，神經網路 OCR（OneOCR / RapidOCR）啟動時僅初始化一次（維持常駐低延遲），刻意不在切換語言標籤時重建中文或其他語系 OCR Worker。
 3. **翻譯後端（擇一）**：
    - **Antigravity CLI (`agy`)**（推薦，支援零 PowerShell 延遲的 MCP 通道）
    - **Claude Code**

@@ -40,7 +40,16 @@ def _init_engine(lang_tag: str):
                 rec_lang = val
                 break
 
-        engine = RapidOCR(params={"Rec.lang_type": rec_lang, "Global.use_cls": False})
+        engine = RapidOCR(
+            params={
+                "Rec.lang_type": rec_lang,
+                "Global.use_cls": False,
+                "Det.limit_type": "max",
+                "Det.limit_side_len": 1280,
+                "EngineConfig.onnxruntime.intra_op_num_threads": 4,
+                "Global.log_level": "error",
+            }
+        )
         return ("rapidocr", engine)
     except Exception as e_new:
         # 2) Fallback to legacy `rapidocr_onnxruntime` (Chinese/English model)
@@ -115,7 +124,7 @@ def main():
     )
 
     for raw in sys.stdin:
-        raw = raw.strip()
+        raw = raw.lstrip("\ufeff").strip()
         if not raw:
             continue
         try:
@@ -134,7 +143,7 @@ def main():
                 from PIL import Image
                 import numpy as np
                 raw_bytes = base64.b64decode(png_b64)
-                img_input = np.array(Image.open(io.BytesIO(raw_bytes)).convert("RGB"))
+                img_input = np.array(Image.open(io.BytesIO(raw_bytes)).convert("RGB"))[:, :, ::-1].copy()
             except Exception as exc:
                 print(json.dumps({"error": f"bad png_b64: {exc}"}, ensure_ascii=False), flush=True)
                 continue

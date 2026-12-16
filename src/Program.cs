@@ -13,7 +13,16 @@ namespace GameTranslator
             Native.InitDpi();
 
             bool created;
-            using (var mutex = new Mutex(true, "Global\\GameTranslator_Singleton", out created))
+            Mutex mutex;
+            try
+            {
+                mutex = new Mutex(true, "Global\\GameTranslator_Singleton", out created);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return;
+            }
+            using (mutex)
             {
                 if (!created) return;
 
@@ -53,16 +62,18 @@ namespace GameTranslator
 
                 var watcher = new WatcherService(profile, ocr, store);
 
-                var gateway = new AgentGateway(store);
+                var noteService = new NoteService(store);
+                var gateway = new AgentGateway(store, noteService);
                 gateway.Start();
 
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnMainWindowClose;
-                var win = new MainWindow(store, ocr, watcher, gamesDir);
+                var win = new MainWindow(store, ocr, watcher, gamesDir, noteService);
                 app.MainWindow = win;
                 watcher.Start();
                 app.Run(win);
                 gateway.Dispose();
+                noteService.Dispose();
                 ocr.Dispose();
             }
         }

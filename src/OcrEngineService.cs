@@ -17,6 +17,7 @@ namespace GameTranslator
 {
     public class OcrEngineService : IDisposable
     {
+        private readonly object _sync = new object();
         private OcrEngine _winEngine;
         private OneOcrProvider _oneOcr;
         private RapidOcrProvider _rapidOcr;
@@ -45,43 +46,70 @@ namespace GameTranslator
 
         public void Initialize(string languageTag)
         {
-            _langTag = string.IsNullOrEmpty(languageTag) ? "ja" : languageTag;
+            bool notify = false;
+            string notifyBackend = null;
+            bool notifyFallback = false;
+            string notifyReason = null;
 
-            // Keep Windows.Media.Ocr ready as final safety-net fallback
-            InitWinOcr(_langTag);
-
-            // Only initialize neural backends once (language switch does not need reloading OneOCR/RapidOCR)
-            if (_oneOcr != null || _rapidOcr != null) return;
-
-            string oneErr;
-            _oneOcr = OneOcrProvider.TryCreate(_rootDir, out oneErr);
-            if (_oneOcr != null)
+            lock (_sync)
             {
-                SetBackend("oneocr", "OneOCR", false, "");
-                return;
-            }
+                if (_disposed) return;
+                _langTag = string.IsNullOrEmpty(languageTag) ? "ja" : languageTag;
 
-            string rapidErr;
-            _rapidOcr = RapidOcrProvider.TryCreate(_rootDir, _langTag, out rapidErr);
-            if (_rapidOcr != null)
-            {
-                SetBackend("rapidocr", "RapidOCR", true,
-                    "OneOCR 不可用（" + oneErr + "），已自動降級至本機開源神經網路 RapidOCR");
-                return;
-            }
+                // Keep Windows.Media.Ocr ready as final safety-net fallback
+                InitWinOcr(_langTag);
 
-            SetBackend("windows_ocr", "WinOCR", true,
-                "OneOCR 不可用（" + oneErr + "）；RapidOCR 亦不可用（" + rapidErr + "），已降級至內建 Windows.Media.Ocr");
+                // Intentional design: this repository is built primarily for translating Japanese games (ja -> zh-TW).
+                // Initialize neural backends (OneOCR / RapidOCR) once for Japanese and do NOT tear down/rebuild them
+                // on language-tag changes (only Windows.Media.Ocr above refreshes as a safety-net fallback).
+                if (_oneOcr != null || _rapidOcr != null) return;
+
+                string oneErr;
+                _oneOcr = OneOcrProvider.TryCreate(_rootDir, out oneErr);
+                if (_oneOcr != null)
+                {
+                    SetBackendLocked("oneocr", "OneOCR", false, "", out notifyBackend, out notifyFallback, out notifyReason);
+                    notify = true;
+                }
+                else
+                {
+                    string rapidErr;
+                    _rapidOcr = RapidOcrProvider.TryCreate(_rootDir, _langTag, out rapidErr);
+                    if (_rapidOcr != null)
+                    {
+                        SetBackendLocked("rapidocr", "RapidOCR", true,
+                            "OneOCR 不可用（" + oneErr + "），已自動降級至本機開源神經網路 RapidOCR",
+                            out notifyBackend, out notifyFallback, out notifyReason);
+                        notify = true;
+                    }
+                    else
+                    {
+                        SetBackendLocked("windows_ocr", "WinOCR", true,
+                            "OneOCR 不可用（" + oneErr + "）；RapidOCR 亦不可用（" + rapidErr + "），已降級至內建 Windows.Media.Ocr",
+                            out notifyBackend, out notifyFallback, out notifyReason);
+                        notify = true;
+                    }
+                }
+            }
+            if (notify) RaiseBackendChanged(notifyBackend, notifyFallback, notifyReason);
         }
 
-        private void SetBackend(string backend, string label, bool isFallback, string reason)
+        private void SetBackendLocked(string backend, string label, bool isFallback, string reason,
+            out string outBackend, out bool outFallback, out string outReason)
         {
             ActiveBackend = backend;
             ActiveBackendLabel = label;
             IsFallback = isFallback;
             FallbackReason = reason ?? "";
+            outBackend = ActiveBackend;
+            outFallback = IsFallback;
+            outReason = FallbackReason;
+        }
+
+        private void RaiseBackendChanged(string backend, bool isFallback, string reason)
+        {
             var h = BackendChanged;
-            if (h != null) h(ActiveBackend, IsFallback, FallbackReason);
+            if (h != null) h(backend, isFallback, reason);
         }
 
         private void InitWinOcr(string languageTag)
@@ -131,77 +159,103 @@ namespace GameTranslator
         {
             if (bmp == null || bmp.Width < 4 || bmp.Height < 4) return new List<string>();
 
-            // 1) Primary: local Windows 11 OneOCR
-            if (_oneOcr != null)
+            bool notify = false;
+            string notifyBackend = null;
+            bool notifyFallback = false;
+            string notifyReason = null;
+            List<string> result = null;
+
+            lock (_sync)
             {
-                try
+                if (_disposed) return new List<string>();
+
+                // 1) Primary: local Windows 11 OneOCR
+                if (_oneOcr != null)
                 {
-                    using (var work = PreparePaddedBitmap(bmp, 1.0, 56))
+                    try
                     {
-                        var raw = _oneOcr.RecognizeLines(work);
-                        var cleaned = CleanLines(raw);
-                        if (cleaned.Count > 0) return cleaned;
-                    }
-                    // Retry with gentle upscale for tiny crops
-                    if (bmp.Height < 48)
-                    {
-                        using (var work = PreparePaddedBitmap(bmp, 1.6, 56))
+                        using (var work = PreparePaddedBitmap(bmp, 1.0, 56))
                         {
                             var raw = _oneOcr.RecognizeLines(work);
                             var cleaned = CleanLines(raw);
                             if (cleaned.Count > 0) return cleaned;
                         }
+                        // Retry with gentle upscale for tiny crops
+                        if (bmp.Height < 48)
+                        {
+                            using (var work = PreparePaddedBitmap(bmp, 1.6, 56))
+                            {
+                                var raw = _oneOcr.RecognizeLines(work);
+                                var cleaned = CleanLines(raw);
+                                if (cleaned.Count > 0) return cleaned;
+                            }
+                        }
+                        return new List<string>();
                     }
-                    return new List<string>();
-                }
-                catch (Exception ex)
-                {
-                    try { _oneOcr.Dispose(); } catch { }
-                    _oneOcr = null;
-                    string rapidErr;
-                    _rapidOcr = RapidOcrProvider.TryCreate(_rootDir, _langTag, out rapidErr);
-                    if (_rapidOcr != null)
-                        SetBackend("rapidocr", "RapidOCR", true, "OneOCR 執行錯誤（" + ex.Message + "），已自動降級至 RapidOCR");
-                    else
-                        SetBackend("windows_ocr", "WinOCR", true, "OneOCR 執行錯誤（" + ex.Message + "），且 RapidOCR 不可用，已降級至 WinOCR");
-                }
-            }
-
-            // 2) Fallback #1: local open-source RapidOCR (PP-OCRv4 ONNX)
-            if (_rapidOcr != null)
-            {
-                try
-                {
-                    using (var work = PreparePaddedBitmap(bmp, 1.0, 32))
+                    catch (Exception ex)
                     {
-                        var raw = _rapidOcr.RecognizeLines(work);
-                        return CleanLines(raw);
+                        try { _oneOcr.Dispose(); } catch { }
+                        _oneOcr = null;
+                        string rapidErr;
+                        _rapidOcr = RapidOcrProvider.TryCreate(_rootDir, _langTag, out rapidErr);
+                        if (_rapidOcr != null)
+                            SetBackendLocked("rapidocr", "RapidOCR", true, "OneOCR 執行錯誤（" + ex.Message + "），已自動降級至 RapidOCR",
+                                out notifyBackend, out notifyFallback, out notifyReason);
+                        else
+                            SetBackendLocked("windows_ocr", "WinOCR", true, "OneOCR 執行錯誤（" + ex.Message + "），且 RapidOCR 不可用，已降級至 WinOCR",
+                                out notifyBackend, out notifyFallback, out notifyReason);
+                        notify = true;
                     }
                 }
-                catch (Exception ex)
+
+                // 2) Fallback #1: local open-source RapidOCR (PP-OCR ONNX)
+                if (_rapidOcr != null)
                 {
-                    try { _rapidOcr.Dispose(); } catch { }
-                    _rapidOcr = null;
-                    SetBackend("windows_ocr", "WinOCR", true,
-                        "RapidOCR 執行錯誤（" + ex.Message + "），已自動降級至內建 Windows.Media.Ocr");
+                    try
+                    {
+                        using (var work = PreparePaddedBitmap(bmp, 1.0, 32))
+                        {
+                            var raw = _rapidOcr.RecognizeLines(work);
+                            result = CleanLines(raw);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        try { _rapidOcr.Dispose(); } catch { }
+                        _rapidOcr = null;
+                        SetBackendLocked("windows_ocr", "WinOCR", true,
+                            "RapidOCR 執行錯誤（" + ex.Message + "），已自動降級至內建 Windows.Media.Ocr",
+                            out notifyBackend, out notifyFallback, out notifyReason);
+                        notify = true;
+                    }
+                }
+
+                // 3) Fallback #2: built-in Windows.Media.Ocr
+                if (result == null)
+                {
+                    if (_winEngine == null)
+                    {
+                        result = new List<string>();
+                    }
+                    else
+                    {
+                        var lines = RunWinOcrPass(bmp, 1.0, true);
+                        if (lines.Count == 0)
+                        {
+                            double scale = 1.8;
+                            if (targetHeight > 0 && bmp.Height < targetHeight)
+                                scale = Math.Max(1.4, Math.Min(2.2, (double)targetHeight / bmp.Height));
+                            lines = RunWinOcrPass(bmp, scale, true);
+                        }
+                        if (lines.Count == 0 && bmp.Height > 140)
+                            lines = RunWinOcrPass(bmp, 0.65, true);
+                        result = lines;
+                    }
                 }
             }
 
-            // 3) Fallback #2: built-in Windows.Media.Ocr
-            if (_winEngine == null) return new List<string>();
-
-            var lines = RunWinOcrPass(bmp, 1.0, true);
-            if (lines.Count > 0) return lines;
-
-            double scale = 1.8;
-            if (targetHeight > 0 && bmp.Height < targetHeight)
-                scale = Math.Max(1.4, Math.Min(2.2, (double)targetHeight / bmp.Height));
-            lines = RunWinOcrPass(bmp, scale, true);
-            if (lines.Count > 0) return lines;
-
-            if (bmp.Height > 140)
-                lines = RunWinOcrPass(bmp, 0.65, true);
-            return lines;
+            if (notify) RaiseBackendChanged(notifyBackend, notifyFallback, notifyReason);
+            return result;
         }
 
         private List<string> CleanLines(List<string> raw)
@@ -354,12 +408,15 @@ namespace GameTranslator
 
         public void Dispose()
         {
-            if (_disposed) return;
-            _disposed = true;
-            try { if (_oneOcr != null) _oneOcr.Dispose(); } catch { }
-            try { if (_rapidOcr != null) _rapidOcr.Dispose(); } catch { }
-            _oneOcr = null;
-            _rapidOcr = null;
+            lock (_sync)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                try { if (_oneOcr != null) _oneOcr.Dispose(); } catch { }
+                try { if (_rapidOcr != null) _rapidOcr.Dispose(); } catch { }
+                _oneOcr = null;
+                _rapidOcr = null;
+            }
         }
     }
 }

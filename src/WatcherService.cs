@@ -103,30 +103,23 @@ namespace GameTranslator
 
         public void SetHoldCapture(bool hold, bool resetDedupe = false)
         {
-            _holdCapture = hold;
             if (hold)
             {
-                _pendingDlgSig = "";
-                _pendingChoiceSig = "";
+                _holdCapture = true;
+                _pendingReset = true;
                 UpdateStatus("selecting_log");
             }
-            else if (resetDedupe)
+            else
             {
-                _lastDlgSig = "";
-                _pendingDlgSig = "";
-                _lastEmittedDlgKey = "";
-                _lastEmittedDlgSig = "";
-                _lastChoiceSig = "";
-                _pendingChoiceSig = "";
-                _lastEmittedChoiceKey = "";
-                _lastEmittedChoices = new List<string>();
-                _choiceCandidateChoices = new List<string>();
-                _recentEmittedChoices = new List<string>();
-                _lastEmittedChoiceRects = new List<Rectangle>();
+                if (resetDedupe) _pendingReset = true;
+                _holdCapture = false;
             }
         }
 
-        public void RequestForceRescan()
+        private readonly object _configLock = new object();
+        private volatile bool _pendingReset;
+
+        private void ResetDedupeStateOnLoopThread()
         {
             _lastDlgSig = "";
             _pendingDlgSig = "";
@@ -136,16 +129,27 @@ namespace GameTranslator
             _pendingChoiceSig = "";
             _lastEmittedChoiceKey = "";
             _lastEmittedChoices = new List<string>();
+            _choiceCandidateKey = "";
+            _choiceCandidateTries = 0;
             _choiceCandidateChoices = new List<string>();
             _recentEmittedChoices = new List<string>();
             _lastEmittedChoiceRects = new List<Rectangle>();
+        }
+
+        public void RequestForceRescan()
+        {
+            _pendingReset = true;
             _forceRescan = true;
         }
 
         public void UpdateProfile(GameProfile profile)
         {
-            _profile = profile;
-            _detector = DetectorFactory.Create(profile.detector);
+            var det = DetectorFactory.Create(profile.detector);
+            lock (_configLock)
+            {
+                _profile = profile;
+                _detector = det;
+            }
             _ocr.Initialize(profile.source_lang);
             _store.SetGame(profile.id, profile.name, profile.glossary_extends);
             RequestForceRescan();
@@ -205,10 +209,22 @@ namespace GameTranslator
                         if (frame != null)
                         {
                             long nowMs = sw.ElapsedMilliseconds;
+                            if (_pendingReset)
+                            {
+                                _pendingReset = false;
+                                ResetDedupeStateOnLoopThread();
+                            }
                             bool forced = _forceRescan;
                             _forceRescan = false;
 
-                            var snap = _detector.Analyze(frame, _profile);
+                            GameProfile curProfile;
+                            IGameDetector curDetector;
+                            lock (_configLock)
+                            {
+                                curProfile = _profile;
+                                curDetector = _detector;
+                            }
+                            var snap = curDetector.Analyze(frame, curProfile);
                             ProcessDialogue(frame, snap, nowMs, forced);
                             ProcessChoices(frame, snap, nowMs, forced);
 
@@ -220,7 +236,7 @@ namespace GameTranslator
                                 if (_lastChoiceRects.Count == 0 || !SameChoiceLayout(_lastChoiceRects, snap.ChoiceRects, frame.Height))
                                     _lastChoiceRects = new List<Rectangle>(snap.ChoiceRects);
                             }
-                            else if (_noChoiceFrames >= Math.Max(3, (int)_profile.Cfg("choice_clear_frames", 8)))
+                            else if (_noChoiceFrames >= Math.Max(3, (int)curProfile.Cfg("choice_clear_frames", 8)))
                                 _lastChoiceRects = new List<Rectangle>();
 
                             EmitSceneState(new SceneVisualState
@@ -242,7 +258,9 @@ namespace GameTranslator
                     Thread.Sleep(400);
                 }
 
-                Thread.Sleep(Math.Max(50, _profile.poll_ms));
+                int sleepMs;
+                lock (_configLock) { sleepMs = _profile != null ? _profile.poll_ms : 150; }
+                Thread.Sleep(Math.Max(50, sleepMs));
             }
             _wgc.Dispose();
         }
@@ -430,7 +448,7 @@ namespace GameTranslator
             _recentEmittedChoices.Clear();
 
             bool skipTrans = _paused && !forced;
-            var ev = _store.EmitEvent("dialogue", speaker, body, null, null, null, "", skipTrans);
+            var ev = _store.EmitEvent("dialogue", speaker, body, null, null, null, "", skipTrans, forced);
             var h = EventEmitted;
             if (h != null) h(ev, skipTrans);
         }
@@ -573,7 +591,7 @@ namespace GameTranslator
             SaveChoiceDebugFrame(frame, snap, "emitted");
 
             bool skipTrans = _paused && !forced;
-            var ev = _store.EmitEvent("choices", "選択肢", string.Join("\n", choices.ToArray()), choices, null, null, "", skipTrans);
+            var ev = _store.EmitEvent("choices", "選択肢", string.Join("\n", choices.ToArray()), choices, null, null, "", skipTrans, forced);
             var h = EventEmitted;
             if (h != null) h(ev, skipTrans);
         }

@@ -42,6 +42,7 @@ namespace GameTranslator
         private PinnedItem _currentPinned;
         private readonly List<HistoryEntry> _history = new List<HistoryEntry>();
         private readonly Dictionary<int, HistoryEntry> _byId = new Dictionary<int, HistoryEntry>();
+        private readonly HashSet<int> _deletedIds = new HashSet<int>();
         private HistoryEntry _currentDialogue;
         private HistoryEntry _currentChoices;
         private int _pendingEventId;
@@ -198,6 +199,8 @@ namespace GameTranslator
         {
             _history.Clear();
             _byId.Clear();
+            _deletedIds.Clear();
+            lock (_processedOutbox) { _processedOutbox.Clear(); }
             _currentDialogue = null;
             _currentChoices = null;
             _pendingEventId = 0;
@@ -216,6 +219,8 @@ namespace GameTranslator
         {
             _history.Clear();
             _byId.Clear();
+            _deletedIds.Clear();
+            lock (_processedOutbox) { _processedOutbox.Clear(); }
             _currentDialogue = null;
             _currentChoices = null;
             _pendingEventId = 0;
@@ -277,6 +282,100 @@ namespace GameTranslator
                 justCreated = false;
             }
             return justCreated;
+        }
+
+        /// <summary>
+        /// Deletes a single entry from memory, translation cache, and the active archive jsonl file on disk.
+        /// </summary>
+        public bool DeleteEntry(int entryId)
+        {
+            if (entryId <= 0) return false;
+            bool removedAny = false;
+            bool archiveTouched = false;
+            lock (_lock)
+            {
+                _deletedIds.Add(entryId);
+                HistoryEntry removed;
+                if (_byId.TryGetValue(entryId, out removed))
+                {
+                    _byId.Remove(entryId);
+                    removedAny = true;
+                    RemoveCachedTranslationLocked(removed);
+                }
+
+                for (int i = _history.Count - 1; i >= 0; i--)
+                {
+                    if (_history[i].id == entryId)
+                    {
+                        if (removed == null) RemoveCachedTranslationLocked(_history[i]);
+                        _history.RemoveAt(i);
+                        removedAny = true;
+                    }
+                }
+
+                if (_currentDialogue != null && _currentDialogue.id == entryId)
+                {
+                    _currentDialogue = null;
+                    for (int i = _history.Count - 1; i >= 0; i--)
+                    {
+                        if (_history[i].type == "dialogue") { _currentDialogue = _history[i]; break; }
+                    }
+                }
+                if (_currentChoices != null && _currentChoices.id == entryId)
+                    _currentChoices = null;
+                if (_pendingEventId == entryId)
+                    _pendingEventId = 0;
+
+                if (_activeHistoryExistsOnDisk && !string.IsNullOrEmpty(HistoryPath) && File.Exists(HistoryPath))
+                {
+                    try
+                    {
+                        string[] lines = File.ReadAllLines(HistoryPath, Encoding.UTF8);
+                        var kept = new List<string>(lines.Length);
+                        bool fileChanged = false;
+                        foreach (var line in lines)
+                        {
+                            if (string.IsNullOrWhiteSpace(line)) continue;
+                            bool drop = false;
+                            try
+                            {
+                                var e = JsonUtil.Deserialize<HistoryEntry>(line);
+                                if (e != null && e.id == entryId) drop = true;
+                            }
+                            catch { }
+                            if (drop) { fileChanged = true; removedAny = true; }
+                            else kept.Add(line);
+                        }
+                        if (fileChanged)
+                        {
+                            if (kept.Count == 0)
+                            {
+                                File.Delete(HistoryPath);
+                                _activeHistoryExistsOnDisk = false;
+                            }
+                            else
+                            {
+                                JsonUtil.WriteAtomic(HistoryPath, string.Join(Environment.NewLine, kept.ToArray()) + Environment.NewLine);
+                            }
+                            archiveTouched = true;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("DeleteEntry disk rewrite error: " + ex.Message);
+                    }
+                }
+
+                if (removedAny) SaveCurrentStateLocked();
+            }
+
+            if (archiveTouched)
+            {
+                var ah = ArchiveListChanged;
+                if (ah != null) ah();
+            }
+            if (removedAny) Log("Deleted history entry #" + entryId);
+            return removedAny;
         }
 
         public List<ArchiveInfo> ListArchives()
@@ -538,6 +637,8 @@ namespace GameTranslator
                 }
                 _history.Clear();
                 _byId.Clear();
+                _deletedIds.Clear();
+                lock (_processedOutbox) { _processedOutbox.Clear(); }
                 _currentDialogue = null;
                 _currentChoices = null;
                 _pendingEventId = 0;
@@ -600,6 +701,7 @@ namespace GameTranslator
                 _glossaryExtends = glossaryExtends ?? "";
                 if (gameChanged)
                 {
+                    ClearTranslationCacheLocked();
                     _glossaryLoaded = false;
                     _glossaryMtime = DateTime.MinValue;
                     _baseGlossaryMtime = DateTime.MinValue;
@@ -634,6 +736,8 @@ namespace GameTranslator
             {
                 prev = _activeBackend;
                 _activeBackend = backend;
+                if (prev != null && !string.Equals(prev.id, backend.id, StringComparison.OrdinalIgnoreCase))
+                    ClearTranslationCacheLocked();
                 SaveCurrentStateLocked();
             }
             Log("Backend selected: " + backend.id + " (" + backend.mode + "/" + (backend.tier ?? backend.base_url) + ")");
@@ -848,6 +952,33 @@ namespace GameTranslator
             }
         }
 
+        private void RemoveCacheKeyLocked(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            LinkedListNode<KeyValuePair<string, CachedTranslation>> existing;
+            if (_translationCache.TryGetValue(key, out existing))
+            {
+                _translationCacheOrder.Remove(existing);
+                _translationCache.Remove(key);
+            }
+        }
+
+        private void RemoveCachedTranslationLocked(HistoryEntry entry)
+        {
+            if (entry == null) return;
+            string g = !string.IsNullOrEmpty(entry.game) ? entry.game : _gameId;
+            if (entry.type == "dialogue")
+            {
+                RemoveCacheKeyLocked(BuildTranslationCacheKey(g, "dialogue", entry.speaker, entry.jp, null));
+                if (!string.IsNullOrWhiteSpace(entry.jp_fixed))
+                    RemoveCacheKeyLocked(BuildTranslationCacheKey(g, "dialogue", entry.speaker, entry.jp_fixed, null));
+            }
+            else if (entry.type == "choices" && entry.choices != null && entry.choices.Count > 0)
+            {
+                RemoveCacheKeyLocked(BuildTranslationCacheKey(g, "choices", "", "", entry.choices));
+            }
+        }
+
         private CachedTranslation TryGetCachedTranslationLocked(string key)
         {
             if (string.IsNullOrEmpty(key)) return null;
@@ -926,7 +1057,7 @@ namespace GameTranslator
             }
         }
 
-        public OcrEvent EmitEvent(string type, string speaker, string jp, List<string> choices, string imagePath, string note, string question = "", bool skipTranslation = false)
+        public OcrEvent EmitEvent(string type, string speaker, string jp, List<string> choices, string imagePath, string note, string question = "", bool skipTranslation = false, bool bypassCache = false)
         {
             OcrEvent ev;
             BackendOption backend;
@@ -986,19 +1117,13 @@ namespace GameTranslator
                     // Log-only mode: record raw JP into history immediately, never queue for translation
                     _history.Add(entry);
                     if (_history.Count > 300) _history.RemoveAt(0);
-                    bool createdFile = AppendHistoryLineLocked(entry);
+                    cacheCreatedFile = AppendHistoryLineLocked(entry);
                     SaveCurrentStateLocked();
-                    Log(string.Format("Logged #{0} [{1}] (translation paused) spk='{2}' jp='{3}'", ev.id, ev.type, ev.speaker, Truncate(ev.jp, 40)));
-                    if (createdFile)
-                    {
-                        var ah = ArchiveListChanged;
-                        if (ah != null) ah();
-                    }
-                    return ev;
                 }
-
-                string cacheKey = BuildTranslationCacheKey(_gameId, type, ev.speaker, ev.jp, ev.choices);
-                CachedTranslation cached = TryGetCachedTranslationLocked(cacheKey);
+                else
+                {
+                    string cacheKey = bypassCache ? "" : BuildTranslationCacheKey(_gameId, type, ev.speaker, ev.jp, ev.choices);
+                    CachedTranslation cached = TryGetCachedTranslationLocked(cacheKey);
                 if (cached != null)
                 {
                     if (type == "dialogue")
@@ -1032,6 +1157,17 @@ namespace GameTranslator
                         JsonUtil.WriteAtomic(path, JsonUtil.Serialize(ev));
                     }
                 }
+                }
+            }
+            if (skipTranslation)
+            {
+                Log(string.Format("Logged #{0} [{1}] (translation paused) spk='{2}' jp='{3}'", ev.id, ev.type, ev.speaker, Truncate(ev.jp, 40)));
+                if (cacheCreatedFile)
+                {
+                    var ah = ArchiveListChanged;
+                    if (ah != null) ah();
+                }
+                return ev;
             }
             if (cacheHit)
             {
@@ -1056,9 +1192,11 @@ namespace GameTranslator
                         var reply = _directLlm.Translate(backend, ev, glossaryNotes);
                         if (reply != null)
                         {
-                            ApplyTranslation(reply);
-                            var h = TranslationReceived;
-                            if (h != null) h(reply);
+                            if (ApplyTranslation(reply) != null)
+                            {
+                                var h = TranslationReceived;
+                                if (h != null) h(reply);
+                            }
                         }
                     }
                     catch (Exception ex)
@@ -1139,9 +1277,11 @@ namespace GameTranslator
                         var reply = _directLlm.Translate(backend, ev, glossaryNotes);
                         if (reply != null)
                         {
-                            ApplyTranslation(reply);
-                            var h = TranslationReceived;
-                            if (h != null) h(reply);
+                            if (ApplyTranslation(reply) != null)
+                            {
+                                var h = TranslationReceived;
+                                if (h != null) h(reply);
+                            }
                         }
                     }
                     catch (Exception ex)
@@ -1171,8 +1311,14 @@ namespace GameTranslator
         {
             if (reply == null) return null;
             HistoryEntry entry = null;
+            bool createdFile = false;
             lock (_lock)
             {
+                if (_deletedIds.Contains(reply.id))
+                {
+                    if (_pendingEventId == reply.id) _pendingEventId = 0;
+                    return null;
+                }
                 if (!_byId.TryGetValue(reply.id, out entry))
                 {
                     entry = new HistoryEntry
@@ -1215,13 +1361,13 @@ namespace GameTranslator
                 }
 
                 StoreCachedTranslationLocked(entry);
-                bool createdFile = AppendHistoryLineLocked(entry);
+                createdFile = AppendHistoryLineLocked(entry);
                 SaveCurrentStateLocked();
-                if (createdFile)
-                {
-                    var ah = ArchiveListChanged;
-                    if (ah != null) ah();
-                }
+            }
+            if (createdFile)
+            {
+                var ah = ArchiveListChanged;
+                if (ah != null) ah();
             }
             Log(string.Format("Applied translation #{0}: zh='{1}' choices_zh={2}", reply.id, Truncate(reply.zh, 40), reply.choices_zh != null ? reply.choices_zh.Count : 0));
             return entry;
@@ -1233,9 +1379,11 @@ namespace GameTranslator
         public void SubmitDirectReply(TranslationReply reply)
         {
             if (reply == null || reply.id <= 0) return;
-            ApplyTranslation(reply);
-            var handler = TranslationReceived;
-            if (handler != null) handler(reply);
+            if (ApplyTranslation(reply) != null)
+            {
+                var handler = TranslationReceived;
+                if (handler != null) handler(reply);
+            }
         }
 
         public void WritePinned(string kind, int eventId, string speaker, string ocrText, string zh, string question, string answer, string imagePath, int[] rect, bool consumed = false)
@@ -1414,13 +1562,22 @@ namespace GameTranslator
             {
                 try
                 {
-                    if (!File.Exists(path)) return;
+                    if (!File.Exists(path))
+                    {
+                        lock (_processedOutbox) { _processedOutbox.Remove(path); }
+                        return;
+                    }
                     text = File.ReadAllText(path, Encoding.UTF8);
-                    break;
+                    if (!string.IsNullOrWhiteSpace(text)) break;
                 }
-                catch { System.Threading.Thread.Sleep(25); }
+                catch { }
+                System.Threading.Thread.Sleep(25);
             }
-            if (string.IsNullOrWhiteSpace(text)) return;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                lock (_processedOutbox) { _processedOutbox.Remove(path); }
+                return;
+            }
 
             string fileName = Path.GetFileName(path);
             try { File.Delete(path); } catch { }
@@ -1432,9 +1589,11 @@ namespace GameTranslator
                     var reply = JsonUtil.Deserialize<TranslationReply>(text);
                     if (reply != null && reply.id > 0)
                     {
-                        ApplyTranslation(reply);
-                        var handler = TranslationReceived;
-                        if (handler != null) handler(reply);
+                        if (ApplyTranslation(reply) != null)
+                        {
+                            var handler = TranslationReceived;
+                            if (handler != null) handler(reply);
+                        }
                     }
                 }
                 else if (fileName.StartsWith("cmd_", StringComparison.OrdinalIgnoreCase))
