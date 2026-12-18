@@ -116,11 +116,24 @@ namespace GameTranslator
         public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
         [DllImport("user32.dll")]
         public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+        [DllImport("user32.dll")]
+        public static extern bool GetCursorPos(out POINT lpPoint);
 
         public static void MakeClickThroughNoActivate(IntPtr hwnd)
         {
             int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
             SetWindowLong(hwnd, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+        }
+
+        public static void SetClickThrough(IntPtr hwnd, bool clickThrough)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+            int desired = clickThrough
+                ? (ex | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
+                : ((ex & ~WS_EX_TRANSPARENT) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+            if (desired != ex)
+                SetWindowLong(hwnd, GWL_EXSTYLE, desired);
         }
 
         public static void InitDpi()
@@ -425,11 +438,19 @@ namespace GameTranslator
         {
             if (r.Width <= 0 || r.Height <= 0) return null;
             var bmp = new Bitmap(r.Width, r.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            using (var g = Graphics.FromImage(bmp))
+            try
             {
-                g.CopyFromScreen(r.Left, r.Top, 0, 0, r.Size, CopyPixelOperation.SourceCopy);
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.CopyFromScreen(r.Left, r.Top, 0, 0, r.Size, CopyPixelOperation.SourceCopy);
+                }
+                return bmp;
             }
-            return bmp;
+            catch
+            {
+                bmp.Dispose();
+                throw;
+            }
         }
     }
 }

@@ -142,5 +142,221 @@
     "expect_dialogue": true,
     "expect_choices": 0,
     "note": "3-line wrapped subtitle (line 1 starts at y=0.785 above old text_y0=0.818)"
+  },
+  {
+    "file": "25_v1_dlg_ballroom_bright.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 ballroom warm backdrop inline gold speaker short dialogue"
+  },
+  {
+    "file": "26_v1_dlg_white_coat_bright.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 bright white-coat foreground dialogue"
+  },
+  {
+    "file": "27_v1_dlg_chess_bright.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 bright sunlit chessboard cutscene subtitle"
+  },
+  {
+    "file": "28_v1_cg_letterbox_sub.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 letterboxed 2D CG white subtitle on black bar"
+  },
+  {
+    "file": "29_v1_tutorial_stealth.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 dark tutorial modal (潜入)"
+  },
+  {
+    "file": "30_v1_dlg_choices_3_active.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 3,
+    "note": "Ver1.0 dialogue + 3 active choices (2 dimmed above)"
+  },
+  {
+    "file": "31_v1_dlg_choices_3.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 3,
+    "note": "Ver1.0 dialogue + 3 right-side story choices"
+  },
+  {
+    "file": "32_v1_choices_3_nodlg.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 3,
+    "note": "Ver1.0 3 right-side story choices without bottom dialogue"
+  },
+  {
+    "file": "33_v1_interact_2_prompts.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 2,
+    "note": "Ver1.0 overworld 2 center-right F-interact prompts"
+  },
+  {
+    "file": "34_v1_interact_board_quest.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 1,
+    "note": "Ver1.0 center-right F-interact prompt (捜査ボード) with top-left quest"
+  },
+  {
+    "file": "35_v1_quest_sunset_city.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 sunset cityscape top-left quest tracker"
+  },
+  {
+    "file": "36_v1_quest_horse_street.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 horse riding bright street top-left quest tracker"
+  },
+  {
+    "file": "37_v1_quest_indoor_hall.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 bright indoor hall top-left quest tracker"
+  },
+  {
+    "file": "38_v1_quest_night_street.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 night street top-left quest tracker"
+  },
+  {
+    "file": "39_v1_neg_graphics_settings.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Ver1.0 graphics settings menu (negative)"
+  },
+  {
+    "file": "40_v1_neg_combat_damage.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Ver1.0 active combat with damage numbers (negative)"
+  },
+  {
+    "file": "41_v1_neg_char_upgrade.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Ver1.0 character upgrade menu (negative)"
+  },
+  {
+    "file": "42_v1_neg_char_list.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Ver1.0 character party list screen (negative)"
+  },
+  {
+    "file": "43_v1_neg_pause_menu.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Ver1.0 main pause ESC menu grid (negative)"
+  },
+  {
+    "file": "44_v1_neg_shop_bundles.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Ver1.0 shop bundles store screen (negative)"
+  },
+  {
+    "file": "45_v1_neg_world_map.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Ver1.0 world map screen (negative)"
+  },
+  {
+    "file": "46_v1_neg_item_purchase.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Ver1.0 item purchase confirmation modal (negative)"
+  },
+  {
+    "file": "47_v1_dlg_choices_2_hover_bright.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 2,
+    "note": "Ver1.0 bright plaza dialogue + 2 choices with warm golden hover highlight on top choice (ドレスコード？)"
+  },
+  {
+    "file": "48_v1_doc_wanted_left.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 dark purple-mist document 1A (left gold title + divider, 指名手配対象：ピカトリクス)"
+  },
+  {
+    "file": "49_v1_doc_rules_center.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 dark purple-mist document 1B (centered gold title + numbered rules)"
+  },
+  {
+    "file": "50_v1_doc_newspaper_long.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 dark purple-mist scrollable newspaper exposé (long body text)"
+  },
+  {
+    "file": "51_v1_doc_letter_dear_evan.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 dark purple-mist letter 1A (left gold title + multi-paragraph body)"
+  },
+  {
+    "file": "52_v1_doc_dossier_medical.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 dark purple-mist medical chart dossier 1B (key-value fields)"
+  },
+  {
+    "file": "53_v1_mail_sparrow_read_lauren.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 Sparrow Mail JP read-only letter with portrait (ローレンからの手紙)"
+  },
+  {
+    "file": "54_v1_mail_sparrow_read_landlord.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 Sparrow Mail JP read-only letter with silhouette, gamepad UI without top-right star (家主からの手紙)"
+  },
+  {
+    "file": "55_v1_mail_sparrow_scroll_reply.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 Sparrow Mail JP long scrollable letter with gold reply button (迷子の荷物回収のお知らせ)"
+  },
+  {
+    "file": "56_v1_mail_sparrow_replied_thread.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 Sparrow Mail JP post-reply threaded letter (謎の招待状)"
+  },
+  {
+    "file": "57_v1_mail_sys_unclaimed.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 System Mail JP unclaimed reward mail (グローバル事前登録キャンペーン報酬配布)"
+  },
+  {
+    "file": "58_v1_mail_sys_claimed.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 System Mail JP claimed reward mail with delete button"
+  },
+  {
+    "file": "59_v1_mail_sys_long_scroll.jpg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver1.0 System Mail JP long scrollable announcement mail with 9 attachments"
+  },
+  {
+    "file": "60_v1_neg_mail_sealed_envelope.jpg",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Ver1.0 Sparrow Mail JP unopened wax-sealed envelope (negative)"
   }
 ]

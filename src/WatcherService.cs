@@ -12,6 +12,8 @@ namespace GameTranslator
         public IntPtr GameHwnd;
         public Rectangle ClientRect;
         public bool HasDialogue;
+        public bool IsDocument;
+        public bool IsMailDocument;
         public bool HasChoices;
         public bool WgcActive;
         public List<Rectangle> ChoiceRects;
@@ -57,6 +59,8 @@ namespace GameTranslator
         private int _noChoiceFrames;
         private int _noDlgFrames;
         private bool _dialogueVisible;
+        private bool _isDocumentVisible;
+        private bool _isMailDocumentVisible;
         private List<Rectangle> _lastChoiceRects = new List<Rectangle>();
         private List<Rectangle> _lastEmittedChoiceRects = new List<Rectangle>();
 
@@ -134,6 +138,8 @@ namespace GameTranslator
             _choiceCandidateChoices = new List<string>();
             _recentEmittedChoices = new List<string>();
             _lastEmittedChoiceRects = new List<Rectangle>();
+            _isDocumentVisible = false;
+            _isMailDocumentVisible = false;
         }
 
         public void RequestForceRescan()
@@ -188,7 +194,9 @@ namespace GameTranslator
                         continue;
                     }
 
-                    var target = Native.FindTargetWindow(_profile.process_names, _profile.window_title_contains);
+                    GameProfile findProfile;
+                    lock (_configLock) { findProfile = _profile; }
+                    var target = Native.FindTargetWindow(findProfile.process_names, findProfile.window_title_contains);
                     if (target == null || target.IsMinimized || target.ClientRect.Width < 200 || target.ClientRect.Height < 150)
                     {
                         _wgc.Reset();
@@ -228,8 +236,23 @@ namespace GameTranslator
                             ProcessDialogue(frame, snap, nowMs, forced);
                             ProcessChoices(frame, snap, nowMs, forced);
 
-                            if (snap.HasDialogue) { _noDlgFrames = 0; _dialogueVisible = true; }
-                            else { _noDlgFrames++; if (_noDlgFrames >= 3) _dialogueVisible = false; }
+                            if (snap.HasDialogue)
+                            {
+                                _noDlgFrames = 0;
+                                _dialogueVisible = true;
+                                _isDocumentVisible = (snap.DialogueSignature != null && snap.DialogueSignature.StartsWith("doc:"));
+                                _isMailDocumentVisible = (snap.DialogueSignature != null && snap.DialogueSignature.StartsWith("doc:mail_"));
+                            }
+                            else
+                            {
+                                _noDlgFrames++;
+                                if (_noDlgFrames >= 3)
+                                {
+                                    _dialogueVisible = false;
+                                    _isDocumentVisible = false;
+                                    _isMailDocumentVisible = false;
+                                }
+                            }
 
                             if (snap.HasChoices && snap.ChoiceRects.Count > 0)
                             {
@@ -245,6 +268,8 @@ namespace GameTranslator
                                 GameHwnd = target.Hwnd,
                                 ClientRect = target.ClientRect,
                                 HasDialogue = _dialogueVisible,
+                                IsDocument = _dialogueVisible && _isDocumentVisible,
+                                IsMailDocument = _dialogueVisible && _isMailDocumentVisible,
                                 HasChoices = _lastChoiceRects.Count > 0,
                                 WgcActive = usedWgc,
                                 ChoiceRects = new List<Rectangle>(_lastChoiceRects)
@@ -316,14 +341,14 @@ namespace GameTranslator
         {
             if (prevSig == curSig) return true;
             if (string.IsNullOrEmpty(prevSig) || string.IsNullOrEmpty(curSig)) return false;
-            int c1 = prevSig.IndexOf(':');
-            int c2 = curSig.IndexOf(':');
-            if ((c1 >= 0) != (c2 >= 0)) return false;
-            if (c1 >= 0 && prevSig.Substring(0, c1) != curSig.Substring(0, c2)) return false;
-
             int p1 = prevSig.IndexOf('|');
             int p2 = curSig.IndexOf('|');
             if (p1 < 0 || p2 < 0) return false;
+
+            int c1 = prevSig.LastIndexOf(':', p1);
+            int c2 = curSig.LastIndexOf(':', p2);
+            if ((c1 >= 0) != (c2 >= 0)) return false;
+            if (c1 >= 0 && prevSig.Substring(0, c1) != curSig.Substring(0, c2)) return false;
 
             string spk1 = prevSig.Substring(c1 >= 0 ? c1 + 1 : 0, p1 - (c1 >= 0 ? c1 + 1 : 0));
             string spk2 = curSig.Substring(c2 >= 0 ? c2 + 1 : 0, p2 - (c2 >= 0 ? c2 + 1 : 0));
@@ -347,15 +372,15 @@ namespace GameTranslator
         private static bool BodySignatureChangedSignificantly(string prevSig, string curSig, double threshold = 0.08)
         {
             if (string.IsNullOrEmpty(prevSig) || string.IsNullOrEmpty(curSig)) return true;
-            // Compare layout prefix if present ("layout:spkSig|dlgSig")
-            int c1 = prevSig.IndexOf(':');
-            int c2 = curSig.IndexOf(':');
-            if ((c1 >= 0) != (c2 >= 0)) return true;
-            if (c1 >= 0 && prevSig.Substring(0, c1) != curSig.Substring(0, c2)) return true;
             // Signature format is "[layout:]spkSig|dlgSig"; compare only dlgSig so speaker-only flicker doesn't hide overlay
             int p1 = prevSig.IndexOf('|');
             int p2 = curSig.IndexOf('|');
             if (p1 < 0 || p2 < 0) return true;
+            // Compare full layout prefix before spkSig (handles nested prefixes like "doc:mail_sparrow:N|...")
+            int c1 = prevSig.LastIndexOf(':', p1);
+            int c2 = curSig.LastIndexOf(':', p2);
+            if ((c1 >= 0) != (c2 >= 0)) return true;
+            if (c1 >= 0 && prevSig.Substring(0, c1) != curSig.Substring(0, c2)) return true;
             string a = prevSig.Substring(p1 + 1);
             string b = curSig.Substring(p2 + 1);
             if (a.Length != b.Length || a.Length == 0) return true;

@@ -146,5 +146,166 @@
     "expect_dialogue": true,
     "expect_choices": 0,
     "note": "User live 2560x1440 short dense kanji dialogue (パイモン: 春の女皇！？, UID masked)"
+  },
+  {
+    "file": "25_v73_choice1_paimon_bright.jpg",
+    "scenario": "choices_1_pc_hover_bright",
+    "expect_dialogue": true,
+    "expect_choices": 1,
+    "note": "Ver7.3 Archon Quest: PC hovered 1-choice over Paimon's white clothes + 1-line dialogue"
+  },
+  {
+    "file": "26_v73_dlg_1char_speaker_bright.jpg",
+    "scenario": "dialogue_1char_speaker_bright",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver7.3 Archon Quest: 1-character gold speaker (空) + 2-line dialogue over bright warm hair/skin"
+  },
+  {
+    "file": "27_v73_cg_inline_speaker.jpg",
+    "scenario": "cg_inline_speaker",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver7.3 Archon Quest: Animated CG cutscene with inline gold speaker (アナスターシャ：) over stained-glass art"
+  },
+  {
+    "file": "28_v73_dlg_boss_combat.jpg",
+    "scenario": "dialogue_boss_combat",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver7.3 Archon Quest: Live boss-fight dialogue (空) with Boss HP bar & combat HUD"
+  },
+  {
+    "file": "29_v73_neg_backlog_modal.jpg",
+    "scenario": "neg_backlog_modal",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Ver7.3 Archon Quest: Full-screen Dialogue History backlog modal (must not trigger)"
+  },
+  {
+    "file": "30_v73_neg_tutorial_modal.jpg",
+    "scenario": "neg_tutorial_modal",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Ver7.3 Archon Quest: Combat tutorial popup modal (must not trigger)"
+  },
+  {
+    "file": "31_v73_neg_result_victory.jpg",
+    "scenario": "neg_result_screen",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Ver7.3 Archon Quest: Event victory result screen (迎撃勝利, must not trigger)"
+  },
+  {
+    "file": "32_v73_choices_4_stack_rift.jpg",
+    "scenario": "choices_4_stack",
+    "expect_dialogue": true,
+    "expect_choices": 4,
+    "note": "Ver7.3: 4 stacked dialogue choices (bottom PC [F]) over red/white rift + 1-line dialogue"
+  },
+  {
+    "file": "33_v73_choices_2_pc_hover_bright.jpg",
+    "scenario": "choices_2_pc_hover_bright",
+    "expect_dialogue": true,
+    "expect_choices": 2,
+    "note": "Ver7.3: PC [F] hovered 2-choice layout over Aether's bright white/gold coat + 2-line Paimon dialogue"
+  },
+  {
+    "file": "34_v73_choice1_unhovered_bright_ice.jpg",
+    "scenario": "choices_1_bright_ice",
+    "expect_dialogue": true,
+    "expect_choices": 1,
+    "note": "Ver7.3: Unhovered PC [F] 1-choice pill over bright glowing cyan-white ice floor + 2-line dialogue"
+  },
+  {
+    "file": "35_v73_dlg_industrial_choice_fp.jpg",
+    "scenario": "dialogue_industrial_bg",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver7.3: Standard 2-line dialogue (「公子」) with 0 choices; right deck railing previously caused choice FP"
+  },
+  {
+    "file": "36_v73_dlg_short_3char_bright.jpg",
+    "scenario": "dialogue_short_3char",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver7.3: Ultra-short 3-char left-aligned dialogue (うぅ…) with gold speaker パイモン over bright torso"
+  },
+  {
+    "file": "37_v73_dlg_ellipsis_1char_spk.jpg",
+    "scenario": "dialogue_ellipsis",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver7.3: 1-char gold speaker (蛍) with minimal ellipsis-only line (……) over light background"
+  },
+  {
+    "file": "38_v73_dlg_3line_metallic_glare.jpg",
+    "scenario": "dialogue_3line_glare",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver7.3: 3-line dialogue with 1-char speaker (空) and bright horizontal metallic sword glare"
+  },
+  {
+    "file": "39_v73_dlg_boss_combat_bright_floor.jpg",
+    "scenario": "dialogue_boss_combat_bright",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver7.3: Live boss-fight 2-line dialogue (「傀儡」) over ultra-bright white arena floor + Boss HP HUD"
+  },
+  {
+    "file": "40_v73_cg_short_subtitle_bright.jpg",
+    "scenario": "cg_short_subtitle_bright",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver7.3: Short 7-char speakerless CG subtitle (最終防衛機構…) over bright white/blue radial aura"
+  },
+  {
+    "file": "41_v73_neg_tutorial_yellow_fp.jpg",
+    "scenario": "neg_tutorial_yellow_highlight",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Ver7.3: Dark strategy tutorial modal with yellow-highlighted text (previously triggered dlg=1, ch=1, spk FP)"
+  },
+  {
+    "file": "42_v73_neg_focus_hint_modal.jpg",
+    "scenario": "neg_focus_hint_modal",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Ver7.3: Focus/Difficulty Hint modal with bottom white button bar (previously triggered speakerless dlg FP)"
+  },
+  {
+    "file": "43_v73_quest_topleft_dark_indoor_vtrack.jpg",
+    "scenario": "quest_topleft",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver7.3: Dark indoor untracked Archon quest banner (迫りくる終末 / 外の空気を吸いに行く / [V]押して追跡), no bottom dialogue"
+  },
+  {
+    "file": "44_v73_quest_topleft_bright_snow_f.jpg",
+    "scenario": "quest_topleft",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver7.3: Bright snow/sky top-left quest guidance (スネージナヤ・グラードに戻る 48m) + [F] interact prompt, no bottom dialogue"
+  },
+  {
+    "file": "45_v73_quest_topleft_multiline_7rows_f.jpg",
+    "scenario": "quest_topleft",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver7.3: Max vertical stack (7 rows with 5 sub-objectives) top-left quest guidance + [F] interact prompt, no bottom dialogue"
+  },
+  {
+    "file": "46_v73_quest_topleft_bright_palace_long.jpg",
+    "scenario": "quest_topleft",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver7.3: Ultra-bright pale-ivory palace wall + longest 22-char top-left quest line (高所 13m), no bottom dialogue"
+  },
+  {
+    "file": "47_v73_quest_topleft_combat_cyan.jpg",
+    "scenario": "quest_topleft",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Ver7.3: Combat HUD + cyan challenge quest icon (被弾をできるだけ抑える / 命中された回数: 2 / [P] 挑戦を中断する), no bottom dialogue"
   }
 ]

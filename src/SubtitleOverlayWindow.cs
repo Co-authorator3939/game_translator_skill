@@ -4,8 +4,12 @@ using System.Drawing;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace GameTranslator
 {
@@ -39,7 +43,8 @@ namespace GameTranslator
             double ppd = VisualTreeHelper.GetDpi(this).PixelsPerDip;
             var ft = new FormattedText(_text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tf, _fontSize, _fill, ppd);
             ft.TextAlignment = _alignment;
-            double maxW = Math.Max(40, Math.Min(_maxTextWidth, double.IsInfinity(constraintWidth) ? _maxTextWidth : constraintWidth));
+            double avail = double.IsInfinity(constraintWidth) ? _maxTextWidth : (constraintWidth - _strokeThickness * 2);
+            double maxW = Math.Max(40, Math.Min(_maxTextWidth, avail));
             ft.MaxTextWidth = maxW;
             ft.LineHeight = _fontSize * 1.32;
             return ft;
@@ -56,7 +61,7 @@ namespace GameTranslator
         {
             if (string.IsNullOrEmpty(_text)) return;
             var ft = CreateFormatted(ActualWidth > 0 ? ActualWidth : _maxTextWidth);
-            double x = _alignment == TextAlignment.Center ? 0 : _strokeThickness;
+            double x = _strokeThickness;
             var geom = ft.BuildGeometry(new System.Windows.Point(x, _strokeThickness));
             if (_strokeThickness > 0 && _stroke != null)
             {
@@ -73,8 +78,10 @@ namespace GameTranslator
     /// dynamically to the target game window's ClientRect.
     /// Modes:
     ///   - "secondary": hidden (primary monitor stays 100% clean)
-    ///   - "bilingual": pure outlined text directly above dialogue / choice bars (NO background box)
+    ///   - "bilingual": pure outlined text directly above dialogue / choice bars (NO background box),
+    ///                  with width clamping to avoid choices and automatic scrollable reading panel on overflow
     ///   - "cover": native-style opaque/gradient panels directly covering original dialogue & choice buttons
+    /// Documents ("doc:"): always presented in a pure-transparent scrollable reading panel with a slim scrollbar.
     /// </summary>
     public class SubtitleOverlayWindow : Window
     {
@@ -90,12 +97,24 @@ namespace GameTranslator
         private bool _isPaused;
         private bool _dialoguePending;
         private bool _wgcActive;
+        private bool _isDocAffinity;
         private Rectangle _lastPlacedRect = Rectangle.Empty;
 
         // Reusable visual containers
         private readonly Grid _bilingualDlgHost;
         private readonly OutlinedTextBlock _biSpeaker;
         private readonly OutlinedTextBlock _biBody;
+
+        // Pure-transparent scrollable reading panel (used for doc: letters/files & long overflowing bilingual text)
+        private readonly Border _scrollReaderHost;
+        private readonly ScrollViewer _scrollViewer;
+        private readonly OutlinedTextBlock _scrollSpeaker;
+        private readonly OutlinedTextBlock _scrollBody;
+        private readonly DispatcherTimer _hoverTimer;
+        private bool _scrollActive;
+        private bool _isClickThrough = true;
+        private Rectangle _scrollScreenRect = Rectangle.Empty;
+        private string _lastScrollText = "";
 
         private readonly Border _coverDlgPanel;
         private readonly Grid _coverDlgGrid;
@@ -119,9 +138,10 @@ namespace GameTranslator
             ShowInTaskbar = false;
             ShowActivated = false;
             ResizeMode = ResizeMode.NoResize;
-            IsHitTestVisible = false;
 
-            _canvas = new Canvas { Background = System.Windows.Media.Brushes.Transparent, IsHitTestVisible = false };
+            // Background = null on Canvas so empty overlay areas are never hit-testable;
+            // only the scrollable reading panel accepts pointer/wheel input when hovered.
+            _canvas = new Canvas { Background = null };
 
             // --- Bilingual Mode (Pure transparent outlined text, NO background box) ---
             _bilingualDlgHost = new Grid { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
@@ -144,6 +164,64 @@ namespace GameTranslator
             biStack.Children.Add(_biSpeaker);
             biStack.Children.Add(_biBody);
             _bilingualDlgHost.Children.Add(biStack);
+
+            // --- Pure-Transparent Scrollable Reading Panel (for doc: & overflowing dialogue) ---
+            _scrollSpeaker = new OutlinedTextBlock
+            {
+                Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)),
+                Stroke = new SolidColorBrush(System.Windows.Media.Color.FromArgb(235, 8, 13, 24)),
+                StrokeThickness = 2.6,
+                FontWeight = FontWeights.Bold,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 0, 0, 3)
+            };
+            _scrollBody = new OutlinedTextBlock
+            {
+                Fill = System.Windows.Media.Brushes.White,
+                Stroke = new SolidColorBrush(System.Windows.Media.Color.FromArgb(242, 8, 13, 24)),
+                StrokeThickness = 3.0,
+                FontWeight = FontWeights.Bold,
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            var scrollStack = new StackPanel
+            {
+                Margin = new Thickness(2, 2, 10, 4)
+            };
+            scrollStack.Children.Add(_scrollSpeaker);
+            scrollStack.Children.Add(_scrollBody);
+
+            _scrollViewer = new ScrollViewer
+            {
+                // Alpha = 1/255 is visually 100% transparent while keeping the whole text area hit-testable for mouse wheel
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(1, 0, 0, 0)),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Visible,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Focusable = false,
+                CanContentScroll = false,
+                Content = scrollStack
+            };
+            ApplySlimScrollBarStyle(_scrollViewer);
+            _scrollViewer.PreviewMouseWheel += delegate(object s, MouseWheelEventArgs e)
+            {
+                double nextOffset = _scrollViewer.VerticalOffset - e.Delta * 0.45;
+                if (nextOffset < 0) nextOffset = 0;
+                if (nextOffset > _scrollViewer.ScrollableHeight) nextOffset = _scrollViewer.ScrollableHeight;
+                _scrollViewer.ScrollToVerticalOffset(nextOffset);
+                e.Handled = true;
+            };
+
+            _scrollReaderHost = new Border
+            {
+                Background = System.Windows.Media.Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                IsHitTestVisible = true,
+                Visibility = Visibility.Collapsed,
+                Child = _scrollViewer
+            };
+
+            // Lightweight cursor hover check active ONLY while the scrollable reading panel is visible
+            _hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(55) };
+            _hoverTimer.Tick += delegate { UpdateHoverHitTest(); };
 
             // --- Cover Mode (Native Blue Archive-inspired dark gradient panel covering speaker + divider + dialogue) ---
             var coverBg = new LinearGradientBrush
@@ -192,21 +270,125 @@ namespace GameTranslator
             _coverDlgPanel.Child = _coverDlgGrid;
 
             // --- Dynamic Choices Layer (Cover directly over buttons OR pure text above buttons) ---
-            _choicesLayer = new Canvas { Background = System.Windows.Media.Brushes.Transparent, IsHitTestVisible = false };
+            _choicesLayer = new Canvas { Background = null, IsHitTestVisible = false };
 
             _canvas.Children.Add(_coverDlgPanel);
             _canvas.Children.Add(_bilingualDlgHost);
+            _canvas.Children.Add(_scrollReaderHost);
             _canvas.Children.Add(_choicesLayer);
             Content = _canvas;
 
             SourceInitialized += OnSourceInitialized;
+            Closed += delegate { if (_hoverTimer != null) _hoverTimer.Stop(); };
+        }
+
+        private static void ApplySlimScrollBarStyle(ScrollViewer sv)
+        {
+            const string xaml =
+                "<Style xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +
+                "xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" " +
+                "TargetType=\"{x:Type ScrollBar}\">" +
+                "<Setter Property=\"Width\" Value=\"6\"/>" +
+                "<Setter Property=\"MinWidth\" Value=\"6\"/>" +
+                "<Setter Property=\"Margin\" Value=\"6,2,0,2\"/>" +
+                "<Setter Property=\"Background\" Value=\"Transparent\"/>" +
+                "<Setter Property=\"Template\">" +
+                "<Setter.Value>" +
+                "<ControlTemplate TargetType=\"{x:Type ScrollBar}\">" +
+                "<Grid Background=\"Transparent\">" +
+                "<Border Width=\"4\" CornerRadius=\"2\" Background=\"#40FFFFFF\" HorizontalAlignment=\"Center\"/>" +
+                "<Track x:Name=\"PART_Track\" IsDirectionReversed=\"True\">" +
+                "<Track.DecreaseRepeatButton>" +
+                "<RepeatButton Command=\"ScrollBar.PageUpCommand\" Focusable=\"False\">" +
+                "<RepeatButton.Template>" +
+                "<ControlTemplate TargetType=\"{x:Type RepeatButton}\">" +
+                "<Border Background=\"Transparent\"/>" +
+                "</ControlTemplate>" +
+                "</RepeatButton.Template>" +
+                "</RepeatButton>" +
+                "</Track.DecreaseRepeatButton>" +
+                "<Track.Thumb>" +
+                "<Thumb Focusable=\"False\">" +
+                "<Thumb.Template>" +
+                "<ControlTemplate TargetType=\"{x:Type Thumb}\">" +
+                "<Border Width=\"6\" MinHeight=\"24\" CornerRadius=\"3\" Background=\"#CDF0E0B2\"/>" +
+                "</ControlTemplate>" +
+                "</Thumb.Template>" +
+                "</Thumb>" +
+                "</Track.Thumb>" +
+                "<Track.IncreaseRepeatButton>" +
+                "<RepeatButton Command=\"ScrollBar.PageDownCommand\" Focusable=\"False\">" +
+                "<RepeatButton.Template>" +
+                "<ControlTemplate TargetType=\"{x:Type RepeatButton}\">" +
+                "<Border Background=\"Transparent\"/>" +
+                "</ControlTemplate>" +
+                "</RepeatButton.Template>" +
+                "</RepeatButton>" +
+                "</Track.IncreaseRepeatButton>" +
+                "</Track>" +
+                "</Grid>" +
+                "</ControlTemplate>" +
+                "</Setter.Value>" +
+                "</Setter>" +
+                "</Style>";
+            try
+            {
+                var style = XamlReader.Parse(xaml) as Style;
+                if (style != null)
+                    sv.Resources.Add(typeof(ScrollBar), style);
+            }
+            catch { }
         }
 
         private void OnSourceInitialized(object sender, EventArgs e)
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             Native.MakeClickThroughNoActivate(hwnd);
+            _isClickThrough = true;
             ApplyCaptureAffinity();
+        }
+
+        private void SetOverlayClickThrough(bool clickThrough)
+        {
+            if (_isClickThrough == clickThrough) return;
+            _isClickThrough = clickThrough;
+            try
+            {
+                var hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd != IntPtr.Zero)
+                    Native.SetClickThrough(hwnd, clickThrough);
+            }
+            catch { }
+        }
+
+        private void UpdateHoverHitTest()
+        {
+            if (!_scrollActive || !IsVisible || _scrollScreenRect.IsEmpty)
+            {
+                if (_hoverTimer.IsEnabled) _hoverTimer.Stop();
+                SetOverlayClickThrough(true);
+                return;
+            }
+            Native.POINT pt;
+            if (!Native.GetCursorPos(out pt)) return;
+            bool inside = _scrollScreenRect.Contains(pt.X, pt.Y);
+            bool dragging = (Mouse.Captured != null);
+            SetOverlayClickThrough(!(inside || dragging));
+        }
+
+        private void HideScrollReader()
+        {
+            _scrollReaderHost.Visibility = Visibility.Collapsed;
+            _scrollActive = false;
+            _scrollScreenRect = Rectangle.Empty;
+            if (_hoverTimer.IsEnabled) _hoverTimer.Stop();
+            SetOverlayClickThrough(true);
+        }
+
+        private void HideOverlay()
+        {
+            HideScrollReader();
+            if (IsVisible) Hide();
         }
 
         private void ApplyCaptureAffinity()
@@ -219,7 +401,7 @@ namespace GameTranslator
                 // surface and NEVER sees this overlay — so keep WDA_NONE in all modes (bilingual & cover)
                 // so user screenshots/recordings always capture the translations.
                 // On CopyFromScreen fallback, exclude Cover mode from capture so OCR sees clean game text.
-                uint affinity = (!_wgcActive && _mode == "cover") ? Native.WDA_EXCLUDEFROMCAPTURE : Native.WDA_NONE;
+                uint affinity = (!_wgcActive && (_mode == "cover" || _isDocAffinity)) ? Native.WDA_EXCLUDEFROMCAPTURE : Native.WDA_NONE;
                 Native.SetWindowDisplayAffinity(hwnd, affinity);
             }
             catch { }
@@ -237,7 +419,7 @@ namespace GameTranslator
             ApplyCaptureAffinity();
             if (_mode == "secondary")
             {
-                if (IsVisible) Hide();
+                HideOverlay();
                 return;
             }
             RefreshLayout();
@@ -261,6 +443,7 @@ namespace GameTranslator
         {
             _speakerZh = "";
             _dialogueZh = "";
+            _lastScrollText = "";
             _dialoguePending = false;
             RefreshLayout();
         }
@@ -282,14 +465,16 @@ namespace GameTranslator
         {
             _choicesZh.Clear();
             _choicesLayer.Children.Clear();
+            RefreshLayout();
         }
 
         public void UpdateScene(SceneVisualState scene)
         {
             _scene = scene ?? new SceneVisualState();
-            if (_scene.WindowAvailable && _scene.WgcActive != _wgcActive)
+            if (_scene.WindowAvailable && (_scene.WgcActive != _wgcActive || _scene.IsDocument != _isDocAffinity))
             {
                 _wgcActive = _scene.WgcActive;
+                _isDocAffinity = _scene.IsDocument;
                 ApplyCaptureAffinity();
             }
             RefreshLayout();
@@ -299,19 +484,20 @@ namespace GameTranslator
         {
             if (_mode == "secondary" || !_scene.WindowAvailable || _scene.ClientRect.Width < 200 || _scene.ClientRect.Height < 150)
             {
-                if (IsVisible) Hide();
+                HideOverlay();
                 return;
             }
 
             // Hide overlay if user Alt-Tabbed to another app on primary monitor (keep visible when game or companion UI is active)
             IntPtr fg = Native.GetForegroundWindow();
             bool gameOrCompanionActive = (fg == _scene.GameHwnd) || (_companionHwnd != IntPtr.Zero && fg == _companionHwnd);
-            bool hasContent = (_scene.HasDialogue && !_dialoguePending && !string.IsNullOrWhiteSpace(_dialogueZh) && !_isPaused)
-                              || (_scene.HasChoices && _scene.ChoiceRects != null && _scene.ChoiceRects.Count > 0 && _choicesZh.Count > 0);
+            bool hasContent = !_isPaused
+                              && ((_scene.HasDialogue && !_dialoguePending && !string.IsNullOrWhiteSpace(_dialogueZh))
+                                  || (_scene.HasChoices && _scene.ChoiceRects != null && _scene.ChoiceRects.Count > 0 && _choicesZh.Count > 0));
 
             if (!gameOrCompanionActive || !hasContent)
             {
-                if (IsVisible) Hide();
+                HideOverlay();
                 return;
             }
 
@@ -338,17 +524,74 @@ namespace GameTranslator
             double dipW = _scene.ClientRect.Width / Math.Max(0.5, dpiX);
             double dipH = _scene.ClientRect.Height / Math.Max(0.5, dpiY);
 
-            RenderDialogue(dipW, dipH);
+            RenderDialogue(dipW, dipH, dpiX, dpiY);
             RenderChoices(dipW, dipH, dpiX, dpiY);
         }
 
-        private void RenderDialogue(double dipW, double dipH)
+        private void ShowScrollReader(double left, double top, double width, double height,
+            double spkSize, double bodySize, double dpiX, double dpiY)
+        {
+            double textMaxW = Math.Max(120, width - 32);
+            bool hasSpk = !string.IsNullOrWhiteSpace(_speakerZh);
+
+            _scrollSpeaker.FontSize = spkSize;
+            _scrollSpeaker.MaxTextWidth = textMaxW;
+            _scrollSpeaker.Text = hasSpk ? _speakerZh : "";
+            _scrollSpeaker.Visibility = hasSpk ? Visibility.Visible : Visibility.Collapsed;
+
+            _scrollBody.FontSize = bodySize;
+            _scrollBody.MaxTextWidth = textMaxW;
+            _scrollBody.Text = _dialogueZh;
+
+            if (_lastScrollText != _dialogueZh)
+            {
+                _lastScrollText = _dialogueZh;
+                _scrollViewer.ScrollToTop();
+            }
+
+            Canvas.SetLeft(_scrollReaderHost, left);
+            Canvas.SetTop(_scrollReaderHost, top);
+            _scrollReaderHost.Width = width;
+            _scrollReaderHost.Height = height;
+            _scrollReaderHost.Visibility = Visibility.Visible;
+
+            _scrollScreenRect = new Rectangle(
+                _scene.ClientRect.Left + (int)Math.Round(left * dpiX),
+                _scene.ClientRect.Top + (int)Math.Round(top * dpiY),
+                (int)Math.Round(width * dpiX),
+                (int)Math.Round(height * dpiY));
+            _scrollActive = true;
+            if (!_hoverTimer.IsEnabled) _hoverTimer.Start();
+            UpdateHoverHitTest();
+        }
+
+        private void RenderDialogue(double dipW, double dipH, double dpiX, double dpiY)
         {
             bool showDlg = _scene.HasDialogue && !_dialoguePending && !string.IsNullOrWhiteSpace(_dialogueZh) && !_isPaused;
             if (!showDlg)
             {
                 _bilingualDlgHost.Visibility = Visibility.Collapsed;
                 _coverDlgPanel.Visibility = Visibility.Collapsed;
+                HideScrollReader();
+                return;
+            }
+
+            // Document reader ("doc:"): pure-transparent scrollable reading panel with slim scrollbar
+            // placed in the lower-center dark purple-mist zone (y = 0.48..0.91), keeping upper original text,
+            // top-right close star, and bottom-left UID completely clear.
+            if (_scene.IsDocument)
+            {
+                _bilingualDlgHost.Visibility = Visibility.Collapsed;
+                _coverDlgPanel.Visibility = Visibility.Collapsed;
+
+                double docLeft = dipW * (_scene.IsMailDocument ? 0.27 : 0.19);
+                double docW = dipW * (_scene.IsMailDocument ? 0.56 : 0.62);
+                double docTop = dipH * 0.48;
+                double docH = dipH * (_scene.IsMailDocument ? 0.36 : 0.43);
+                double docBodySize = Math.Max(15, Math.Min(30, dipH * 0.0225));
+                double docSpkSize = Math.Max(14, Math.Min(26, dipH * 0.0195));
+
+                ShowScrollReader(docLeft, docTop, docW, docH, docSpkSize, docBodySize, dpiX, dpiY);
                 return;
             }
 
@@ -364,34 +607,82 @@ namespace GameTranslator
             {
                 _coverDlgPanel.Visibility = Visibility.Collapsed;
 
-                // Pure transparent outlined text positioned cleanly ABOVE the original speaker/dialogue box
+                // Constrain bilingual dialogue width so text wraps cleanly instead of spanning edge-to-edge
                 double left = dipW * dlgRoi.x;
-                double width = dipW * dlgRoi.w;
+                double width = dipW * Math.Min(dlgRoi.w, 0.62);
+
+                // Dynamic right-side choice avoidance: keep bilingual text clear of right-side choice buttons & [F] prompts
+                if (_scene.HasChoices && _scene.ChoiceRects != null && _scene.ChoiceRects.Count > 0)
+                {
+                    double minChoiceLeftDip = double.MaxValue;
+                    for (int i = 0; i < _scene.ChoiceRects.Count; i++)
+                    {
+                        double cx = _scene.ChoiceRects[i].Left / Math.Max(0.5, dpiX);
+                        if (cx < minChoiceLeftDip) minChoiceLeftDip = cx;
+                    }
+                    // Only clamp right edge when choices sit on the right half (preserves centered-choice games)
+                    if (minChoiceLeftDip < double.MaxValue && minChoiceLeftDip > dipW * 0.42)
+                    {
+                        double maxRight = minChoiceLeftDip - dipW * 0.08;
+                        if (left + width > maxRight)
+                        {
+                            width = maxRight - left;
+                            if (width < dipW * 0.30)
+                            {
+                                left = Math.Max(dipW * 0.06, maxRight - dipW * 0.38);
+                                width = Math.Max(dipW * 0.26, maxRight - left);
+                            }
+                        }
+                    }
+                }
+
                 double bottomY = dipH * Math.Max(0.10, spkRoi.y - 0.012);
-                double boxH = dipH * 0.24;
-                double top = Math.Max(dipH * 0.08, bottomY - boxH);
+                double maxStaticH = dipH * 0.21;
+                double top = Math.Max(dipH * 0.08, bottomY - maxStaticH);
+                double availH = Math.Max(60, bottomY - top);
 
                 double bodySize = Math.Max(16, Math.Min(36, dipH * 0.0255));
                 double spkSize = Math.Max(14, Math.Min(28, dipH * 0.0205));
+                bool hasSpk = !string.IsNullOrWhiteSpace(_speakerZh);
 
                 _biSpeaker.FontSize = spkSize;
                 _biSpeaker.MaxTextWidth = width;
-                _biSpeaker.Text = string.IsNullOrWhiteSpace(_speakerZh) ? "" : _speakerZh;
-                _biSpeaker.Visibility = string.IsNullOrWhiteSpace(_speakerZh) ? Visibility.Collapsed : Visibility.Visible;
+                _biSpeaker.Text = hasSpk ? _speakerZh : "";
+                _biSpeaker.Visibility = hasSpk ? Visibility.Visible : Visibility.Collapsed;
 
                 _biBody.FontSize = bodySize;
                 _biBody.MaxTextWidth = width;
                 _biBody.Text = _dialogueZh;
 
-                Canvas.SetLeft(_bilingualDlgHost, left);
-                Canvas.SetTop(_bilingualDlgHost, top);
-                _bilingualDlgHost.Width = width;
-                _bilingualDlgHost.Height = bottomY - top;
-                _bilingualDlgHost.Visibility = Visibility.Visible;
+                // Measure wrapped height; if too many lines overflow availH, switch to scrollable reading panel
+                double neededH = 0;
+                if (hasSpk)
+                {
+                    _biSpeaker.Measure(new System.Windows.Size(width, double.PositiveInfinity));
+                    neededH += _biSpeaker.DesiredSize.Height + 2;
+                }
+                _biBody.Measure(new System.Windows.Size(width, double.PositiveInfinity));
+                neededH += _biBody.DesiredSize.Height;
+
+                if (neededH > availH + 2)
+                {
+                    _bilingualDlgHost.Visibility = Visibility.Collapsed;
+                    ShowScrollReader(left, top, width, availH, spkSize, bodySize, dpiX, dpiY);
+                }
+                else
+                {
+                    HideScrollReader();
+                    Canvas.SetLeft(_bilingualDlgHost, left);
+                    Canvas.SetTop(_bilingualDlgHost, top);
+                    _bilingualDlgHost.Width = width;
+                    _bilingualDlgHost.Height = availH;
+                    _bilingualDlgHost.Visibility = Visibility.Visible;
+                }
             }
             else if (_mode == "cover")
             {
                 _bilingualDlgHost.Visibility = Visibility.Collapsed;
+                HideScrollReader();
 
                 // Cover bottom dialogue area (avoiding bottom-right Space prompt on far right x > 0.895)
                 double panelTop = dipH * Math.Max(0.0, spkRoi.y - 0.032);
@@ -428,7 +719,7 @@ namespace GameTranslator
         private void RenderChoices(double dipW, double dipH, double dpiX, double dpiY)
         {
             _choicesLayer.Children.Clear();
-            if (!_scene.HasChoices || _scene.ChoiceRects == null || _scene.ChoiceRects.Count == 0 || _choicesZh.Count == 0)
+            if (_isPaused || !_scene.HasChoices || _scene.ChoiceRects == null || _scene.ChoiceRects.Count == 0 || _choicesZh.Count == 0)
                 return;
 
             int count = Math.Min(_scene.ChoiceRects.Count, _choicesZh.Count);

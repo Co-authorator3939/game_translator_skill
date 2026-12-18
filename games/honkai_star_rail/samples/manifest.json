@@ -118,5 +118,131 @@
     "expect_dialogue": false,
     "expect_choices": 0,
     "scenario": "neg_exploration"
+  },
+  {
+    "file": "21_v1_choices_only_3.jpg",
+    "scenario": "choices_only_3",
+    "expect_dialogue": false,
+    "expect_choices": 3,
+    "note": "3 choices on right (1st gold-hovered, 2nd wrapped 2 lines), no bottom dialogue"
+  },
+  {
+    "file": "22_v46_choices_3_wrapped_fn.jpg",
+    "scenario": "choices_3_wrapped",
+    "expect_dialogue": true,
+    "expect_choices": 3,
+    "note": "3 choices with numbered arrow icons and highlighted 2-line wrapped middle option + bottom dialogue"
+  },
+  {
+    "file": "23_v2_choices_2_wrapped_overcount.jpg",
+    "scenario": "choices_2_wrapped_bright",
+    "expect_dialogue": true,
+    "expect_choices": 2,
+    "note": "Bright daylight Xianzhou 2 choices (1st wraps to 2 lines) + bottom dialogue"
+  },
+  {
+    "file": "24_v3_dlg_white_flash_fn.jpg",
+    "scenario": "dialogue_white_flash",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "~80% pure white flash-fade screen with bottom gray gradient, ??? speaker, 1-line dialogue"
+  },
+  {
+    "file": "25_v1_cg_subtitle_bright_fn.jpg",
+    "scenario": "cg_subtitle_bright",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Bright 2D CG cutscene illustration with lower-positioned white outlined subtitle, no speaker/HUD"
+  },
+  {
+    "file": "26_v3_center_card_overlay_misroi.jpg",
+    "scenario": "dialogue_center_card_overlay",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Dark scene with bright centered tarot card graphic above 2-line bottom dialogue (キュレネ)"
+  },
+  {
+    "file": "27_v43_overworld_hud_dlg_fn.jpg",
+    "scenario": "overworld_hud_dialogue",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Overworld spoken dialogue (刃, 2 lines) with full exploration HUD (minimap, quest tracker, party list)"
+  },
+  {
+    "file": "28_v46_minigame_2d_bright_fn.jpg",
+    "scenario": "minigame_2d_bright_dialogue",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "2D side-scroller minigame dialogue (虚照) over bright orange/white balloons without dark scrim"
+  },
+  {
+    "file": "29_v44_short_typewriter_fn.jpg",
+    "scenario": "dialogue_short_typewriter",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Short 4-char left-aligned mid-typewriter dialogue (はあ…通) with speaker 銀狼"
+  },
+  {
+    "file": "30_v3_dlg_dark_choice_fp4.jpg",
+    "scenario": "dialogue_dark_no_choices",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Dark nighttime courtyard 1-line dialogue (丹恒) with 0 choices (previously triggered 4 phantom choices)"
+  },
+  {
+    "file": "31_v2_dlg_bright_studio_choice_fp3.jpg",
+    "scenario": "dialogue_bright_studio_no_choices",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Bright Paperfold studio dialogue (Mr.レック) with mecha prop on right, 0 choices (previously 3 FP choices)"
+  },
+  {
+    "file": "32_v3_crt_terminal_lore_clipped.jpg",
+    "scenario": "center_crt_terminal_lore",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Full-screen blue CRT scanline terminal log (管理人の注釈.wav) with 11 lines of >>> lore text"
+  },
+  {
+    "file": "33_v1_neg_boss_combat_fp.jpg",
+    "scenario": "neg_boss_combat",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "Boss combat HUD (Phantylia) with trial badge, party HP bars, JP prompts (previously triggered dlg=1, ch=4 FP)"
+  },
+  {
+    "file": "34_v3_neg_phone_chat_modal.jpg",
+    "scenario": "neg_phone_chat_modal",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "In-game phone group chat popup modal occupying right-side choice region, no bottom dialogue"
+  },
+  {
+    "file": "35_v_quest_topleft_pure_penacony_warm.jpg",
+    "scenario": "quest_topleft",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Penacony pure top-left quest guidance (gold icon, グッドオーメンズ、マイフレンド / 怪しいテレビを調べる) over bright warm wall, zero bottom dialogue"
+  },
+  {
+    "file": "36_v_quest_topleft_bright_white_v_amphoreus.jpg",
+    "scenario": "overworld_quest_dialogue",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Amphoreus blinding bright white sky top-left quest (gold icon + [V] prompt) with overworld walking dialogue"
+  },
+  {
+    "file": "37_v_quest_topleft_orange_4lines_herta.jpg",
+    "scenario": "overworld_quest_dialogue",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Herta Space Station dark indoor 4-line top-left quest (orange Continuance icon + wrapped (任意)) with overworld walking dialogue"
+  },
+  {
+    "file": "38_v_quest_topleft_teal_orange_wrap_fyxe.jpg",
+    "scenario": "overworld_quest_dialogue",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "Fyxestroll Garden teal night outdoor top-left quest (orange icon + wrapped objective) with overworld walking dialogue"
   }
 ]

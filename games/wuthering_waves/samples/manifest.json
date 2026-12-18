@@ -142,5 +142,117 @@
     "expect_dialogue": true,
     "expect_choices": 1,
     "note": "2-line wrapped story choice (誰も今汐の状況を知らないということ？) + bottom dialogue"
+  },
+  {
+    "file": "25_pc_choices_4_undercount.jpg",
+    "scenario": "dialogue_choices_4",
+    "expect_dialogue": true,
+    "expect_choices": 4,
+    "note": "PC 1080p: Story dialogue (熾霞) + 4-choice vertical list (previously undercounted ch=3)"
+  },
+  {
+    "file": "26_pc_quest_topleft_indoor_cool_fn.jpg",
+    "scenario": "quest_topleft",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "PC 1080p: Cool dark indoor lab top-left quest (モルトフィーと会話, yellow icon) + overhead NPC bubbles, no bottom dialogue (previously FN)"
+  },
+  {
+    "file": "27_pc_quest_topleft_dark_4lines_fn.jpg",
+    "scenario": "quest_topleft",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "PC 1080p: Dark interior multi-line 4-row top-left quest (三つの異常を調べる, yellow icon), no bottom dialogue (previously FN)"
+  },
+  {
+    "file": "28_pc_choice_1_fn.jpg",
+    "scenario": "dialogue_choice_1",
+    "expect_dialogue": true,
+    "expect_choices": 1,
+    "note": "PC 1080p: Story dialogue (秧秧) + single right-side choice pill (意思疎通できるの？, previously ch=0 FN)"
+  },
+  {
+    "file": "29_pc_cg_bright_parchment_fn.jpg",
+    "scenario": "cg_subtitle",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "PC 1080p: Bright beige parchment storybook CG 2-line subtitle without speaker (previously dlg=0 FN)"
+  },
+  {
+    "file": "30_pc_dlg_stone_dial_spk_clip.jpg",
+    "scenario": "dialogue_bright",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "PC 1080p: Dialogue (秧秧) over bright circular stone dial (previously spk locked on line 1 and clipped dlgRoi)"
+  },
+  {
+    "file": "31_pc_cutscene_no_letterbox_fn.jpg",
+    "scenario": "cg_subtitle",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "PC 1080p: Non-letterboxed full-frame cutscene 1-line subtitle without speaker or SKIP HUD (previously dlg=0 FN)"
+  },
+  {
+    "file": "32_pc_dlg_extreme_bright_face_ch_fp.jpg",
+    "scenario": "dialogue_bright",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "PC 1080p: Ultra-bright close-up face dialogue (今汐, 0 choices; previously triggered ch=1 FP)"
+  },
+  {
+    "file": "33_pc_quest_topleft_3lines_timer_clip.jpg",
+    "scenario": "quest_topleft",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "PC 1080p: Daylight hillside 3-line wrapped top-left quest + [P] timer (previously H+V clipped)"
+  },
+  {
+    "file": "34_pc_dlg_speakerless_outdoor_fn.jpg",
+    "scenario": "dialogue_speakerless",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "PC 1080p: Non-letterboxed outdoor speakerless narrator dialogue with SKIP HUD (previously dlg=0, ch=1)"
+  },
+  {
+    "file": "35_pc_boss_combat_walking_dlg_vfx.jpg",
+    "scenario": "dialogue_combat",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "PC 1080p: Boss combat + elevated walking dialogue (spk.Y=720) + bright VFX + top-left quest"
+  },
+  {
+    "file": "36_pc_quest_topleft_purple_dark_fn.jpg",
+    "scenario": "quest_topleft",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "PC 1080p: Dark wooden interior top-left quest with PURPLE companion-story icon (previously FN)"
+  },
+  {
+    "file": "37_pc_campfire_choices_2_wrapped.jpg",
+    "scenario": "dialogue_choices_2",
+    "expect_dialogue": true,
+    "expect_choices": 2,
+    "note": "PC 1080p: Bright campfire dialogue + 2 choices including 2-line wrapped choice (previously spk bloat + ch=1)"
+  },
+  {
+    "file": "38_pc_quest_topleft_purple_sunlit_fp.jpg",
+    "scenario": "quest_topleft",
+    "expect_dialogue": true,
+    "expect_choices": 0,
+    "note": "PC 1080p: Bright sunlit golden ground top-left quest with PURPLE icon (previously missed quest + false bottom dlg)"
+  },
+  {
+    "file": "39_pc_neg_letter_modal_fp.jpg",
+    "scenario": "negative_modal",
+    "expect_dialogue": false,
+    "expect_choices": 0,
+    "note": "PC 1080p: Full-screen reading letter modal (不盈の願い, must not trigger dlg/ch)"
+  },
+  {
+    "file": "40_pc_interact_menu_3_undercount.jpg",
+    "scenario": "interact_choices_3",
+    "expect_dialogue": false,
+    "expect_choices": 3,
+    "note": "PC 1080p: Nighttime 3-option [F] interact menu (吟霖… / 雑談 / 退出, previously undercounted ch=2)"
   }
 ]
